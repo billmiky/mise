@@ -198,6 +198,33 @@ button, input, select, textarea { font-family: inherit; }
   box-shadow: 4px 4px 0 0 var(--red);
 }
 
+.bauhaus-btn.danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+  box-shadow: 4px 4px 0 0 var(--ink);
+}
+
+.bauhaus-btn.danger:hover {
+  background: var(--red-dark);
+  border-color: var(--red-dark);
+  box-shadow: 4px 4px 0 0 var(--ink);
+}
+
+.bauhaus-btn.ghost.danger {
+  background: var(--card);
+  color: var(--hard);
+  border-color: var(--hard);
+  box-shadow: 4px 4px 0 0 var(--hard);
+}
+
+.bauhaus-btn.ghost.danger:hover {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+  box-shadow: 4px 4px 0 0 var(--ink);
+}
+
 .bauhaus-btn.small {
   min-height: 36px;
   padding: 6px 12px;
