@@ -26,6 +26,8 @@ jobs:
         run: python tools/test_autotag.py
       - name: Check recipe map placement
         run: node --test tools/test_recipe_matrix.mjs
+      - name: Check recipe editor and delete sync
+        run: node --test tools/test_recipe_edits.mjs
       - name: Check Salad Maker
         run: |
           python tools/test_salads.py

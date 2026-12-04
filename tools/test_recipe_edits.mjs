@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { applyChanges } = createRequire(import.meta.url)('../assets/js/recipe-edits.js');
+const { applyChanges, clearFromMealPlan } = createRequire(import.meta.url)('../assets/js/recipe-edits.js');
 
 const SAMPLE = `---
 layout: recipe
@@ -61,8 +61,8 @@ globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) =>
 const E = createRequire(import.meta.url)('../assets/js/recipe-edits.js');
 const C = { REPO: 'o/r', BASE: '', token: () => 't', escapeHtml: (s) => String(s) };
 
-function fakeGitHub({ moveOnce = false } = {}) {
-  const files = { '_recipes/a.md': SAMPLE, '_recipes/b.md': SAMPLE.replace('Soup', 'Stew') };
+function fakeGitHub({ moveOnce = false, extraFiles = {} } = {}) {
+  const files = { '_recipes/a.md': SAMPLE, '_recipes/b.md': SAMPLE.replace('Soup', 'Stew'), ...extraFiles };
   const gh = { head: 'c1', commits: [], moved: false, log: [] };
   globalThis.fetch = async (url, opts = {}) => {
     const path = url.replace('https://api.github.com/repos/o/r', '');
@@ -113,4 +113,68 @@ test('sync retries on a non-fast-forward and keeps unusable edits queued', async
   assert.equal(gh.commits[1].parents[0], 'c-other');  // rebuilt on the new head
   assert.deepEqual(r.failed.map((f) => f.slug), ['ghost']);
   assert.deepEqual(Object.keys(JSON.parse(store.mise_pending_edits)), ['ghost']);
+  E.discard('ghost');
+});
+
+test('clearFromMealPlan removes matching plain or quoted day entries only', () => {
+  const yml = "week_of: '2026-11-09'\nmonday: a\ntuesday: 'a'\nwednesday: b\n";
+  const r = clearFromMealPlan(yml, 'a');
+  assert.equal(r.changed, true);
+  assert.equal(r.text, "week_of: '2026-11-09'\nmonday: ''\ntuesday: ''\nwednesday: b\n");
+  assert.equal(clearFromMealPlan(yml, 'other').changed, false);
+});
+
+test('deleteRecipe removes recipe, image, meal plan entry, and pending edit in one commit', async () => {
+  const gh = fakeGitHub({
+    extraFiles: {
+      'images/a.webp': 'fake-image-bytes',
+      '_data/meal_plan.yml': "week_of: '2026-11-09'\nthursday: a\nfriday: b\n"
+    }
+  });
+  E.queueEdit('a', { title: 'Unsaved' });
+  const r = await E.deleteRecipe(C, 'a', { image: 'a.webp' });
+  assert.deepEqual(r, { deleted: true, alreadyGone: false, deletedImage: true, clearedPlan: true });
+  assert.equal(gh.commits.length, 1);
+  assert.equal(gh.commits[0].message, 'Delete a');
+  assert.deepEqual(
+    gh.tree.map((f) => ({ path: f.path, sha: f.sha, hasContent: typeof f.content === 'string' })),
+    [
+      { path: '_recipes/a.md', sha: null, hasContent: false },
+      { path: 'images/a.webp', sha: null, hasContent: false },
+      { path: '_data/meal_plan.yml', sha: undefined, hasContent: true }
+    ]
+  );
+  assert.match(gh.tree[2].content, /thursday: ''/);
+  assert.match(gh.tree[2].content, /friday: b/);
+  assert.equal(E.pendingCount(), 0);
+});
+
+test('deleteRecipe handles missing image and untouched meal plan', async () => {
+  const gh = fakeGitHub({
+    extraFiles: { '_data/meal_plan.yml': "week_of: '2026-11-09'\nthursday: b\n" }
+  });
+  const r = await E.deleteRecipe(C, 'a', { image: 'missing.jpg' });
+  assert.deepEqual(r, { deleted: true, alreadyGone: false, deletedImage: false, clearedPlan: false });
+  assert.deepEqual(gh.tree, [{ path: '_recipes/a.md', mode: '100644', type: 'blob', sha: null }]);
+});
+
+test('deleteRecipe reports alreadyGone when recipe is 404 and retries on non-fast-forward', async () => {
+  const gh1 = fakeGitHub();
+  E.queueEdit('ghost', { title: 'Nope' });
+  const gone = await E.deleteRecipe(C, 'ghost');
+  assert.deepEqual(gone, { deleted: false, alreadyGone: true, deletedImage: false, clearedPlan: false });
+  assert.equal(gh1.commits.length, 0);
+  assert.equal(E.pendingCount(), 0);
+
+  const gh2 = fakeGitHub({ moveOnce: true });
+  const retried = await E.deleteRecipe(C, 'b');
+  assert.equal(retried.deleted, true);
+  assert.equal(gh2.commits.length, 2);
+  assert.equal(gh2.commits[1].parents[0], 'c-other');
+});
+
+test('deleteRecipe rejects invalid slugs', async () => {
+  await assert.rejects(() => E.deleteRecipe(C, '../secret'), /Invalid recipe slug/);
+  await assert.rejects(() => E.deleteRecipe(C, 'sub/recipe'), /Invalid recipe slug/);
+  await assert.rejects(() => E.deleteRecipe(C, ''), /Invalid recipe slug/);
 });

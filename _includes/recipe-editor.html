@@ -4,6 +4,11 @@
   in one go. Only the fields listed in FIELDS there can be changed.
 {%- endcomment -%}
 {% assign _edit_slug = page.path | remove: "_recipes/" | remove: ".md" %}
+{% assign _delete_image = "" %}
+{% if page.image %}
+  {% assign _img_refs = site.recipes | where: "image", page.image | size %}
+  {% if _img_refs == 1 %}{% assign _delete_image = page.image %}{% endif %}
+{% endif %}
 
 <dialog class="editor" id="recipe-editor" aria-labelledby="editor-title">
   <form class="editor-form" id="editor-form" method="dialog" novalidate>
@@ -92,6 +97,26 @@
   </form>
 </dialog>
 
+<dialog class="editor delete-dialog" id="recipe-delete-dialog" aria-labelledby="delete-title">
+  <div class="editor-form">
+    <header class="editor-head">
+      <h2 id="delete-title">Delete recipe</h2>
+      <button type="button" class="editor-x" id="delete-close" aria-label="Close">✕</button>
+    </header>
+    <div class="editor-body">
+      <p class="delete-copy">Delete <strong>{{ page.title | escape }}</strong>?</p>
+      <p class="delete-sub">This removes the recipe{% if _delete_image != "" %} and its photo{% endif %} from GitHub. The site rebuilds in about a minute.</p>
+    </div>
+    <footer class="editor-foot">
+      <p class="action-status editor-status" id="delete-status" role="status" hidden></p>
+      <div class="editor-actions">
+        <button type="button" class="bauhaus-btn ghost" id="delete-cancel">Cancel</button>
+        <button type="button" class="bauhaus-btn danger" id="delete-confirm">Delete recipe</button>
+      </div>
+    </footer>
+  </div>
+</dialog>
+
 <style>
   .editor {
     width: min(680px, calc(100vw - 32px));
@@ -178,9 +203,15 @@
   .editor-status.err { border-left-color: var(--red); color: var(--hard); }
   .editor-actions { display: flex; justify-content: flex-end; gap: 14px; }
 
+  .delete-dialog { width: min(460px, calc(100vw - 32px)); }
+  .delete-copy { margin: 0; font-size: 1.05rem; font-weight: 500; }
+  .delete-sub { margin: 0; font-size: 0.88rem; color: var(--muted); }
+
   @media (max-width: 560px) {
     .editor { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0; border-width: 0; box-shadow: none; }
     .editor-form { max-height: 100dvh; height: 100%; }
+    .editor.delete-dialog { width: min(460px, calc(100vw - 32px)); max-width: calc(100vw - 32px); height: auto; max-height: calc(100dvh - 32px); margin: auto; border: var(--border-heavy); box-shadow: 8px 8px 0 0 var(--red); }
+    .editor.delete-dialog .editor-form { height: auto; max-height: calc(100dvh - 40px); }
     .ef-row { grid-template-columns: 1fr; }
     .ef-row.three { grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .editor-actions .bauhaus-btn { flex: 1; }
@@ -355,5 +386,82 @@
     var n = E.pendingCount();
     C.toast('✓ Saved on this device — ' + n + ' recipe' + (n === 1 ? '' : 's') + ' waiting. Tap <b>Sync</b> when you’re done editing.', 'ok', 6000);
   });
+
+  /* ---- Delete recipe ---- */
+  var DELETE_IMAGE = {{ _delete_image | jsonify }};
+  var delBtn = document.getElementById('delete-btn');
+  var delDialog = document.getElementById('recipe-delete-dialog');
+  var delStatusEl = document.getElementById('delete-status');
+  var delConfirm = document.getElementById('delete-confirm');
+  var delCancel = document.getElementById('delete-cancel');
+  var delClose = document.getElementById('delete-close');
+  var deleting = false;
+
+  function delStatus(html, cls) {
+    delStatusEl.hidden = !html;
+    delStatusEl.innerHTML = html || '';
+    delStatusEl.className = 'action-status editor-status' + (cls ? ' ' + cls : '');
+  }
+
+  function openDelete() {
+    if (deleting) return;
+    delStatus('');
+    delConfirm.disabled = false;
+    delCancel.disabled = false;
+    delClose.disabled = false;
+    if (delDialog.showModal) delDialog.showModal(); else delDialog.setAttribute('open', '');
+    delCancel.focus();
+  }
+
+  function closeDelete() {
+    if (deleting) return;
+    if (delDialog.close) delDialog.close(); else delDialog.removeAttribute('open');
+  }
+
+  if (delBtn && delDialog) {
+    delBtn.addEventListener('click', openDelete);
+    delClose.addEventListener('click', closeDelete);
+    delCancel.addEventListener('click', closeDelete);
+    delDialog.addEventListener('mousedown', function (e) { if (e.target === delDialog) closeDelete(); });
+    delDialog.addEventListener('cancel', function (e) { if (deleting) e.preventDefault(); });
+
+    delConfirm.addEventListener('click', async function () {
+      if (deleting) return;
+      deleting = true;
+      delConfirm.disabled = true;
+      delCancel.disabled = true;
+      delClose.disabled = true;
+      delStatus('Deleting…');
+      try {
+        var r = await E.deleteRecipe(C, SLUG, { image: DELETE_IMAGE });
+        deleting = false;
+        closeDelete();
+        ['plan-btn', 'made-btn', 'edit-btn', 'delete-btn'].forEach(function (id) {
+          var b = document.getElementById(id);
+          if (b) b.disabled = true;
+        });
+        var picker = document.getElementById('day-picker');
+        if (picker) picker.hidden = true;
+        var planBtn = document.getElementById('plan-btn');
+        if (planBtn) planBtn.setAttribute('aria-expanded', 'false');
+        var backLink = '<a href="' + C.BASE + '/recipes/">Back to Recipes</a>';
+        var doneMsg = r.alreadyGone
+          ? 'Already deleted — ' + backLink
+          : '✓ Deleted — the site rebuilds in about a minute. ' + backLink;
+        var plannerMsg = document.getElementById('planner-msg');
+        if (plannerMsg) {
+          plannerMsg.innerHTML = doneMsg;
+          plannerMsg.className = 'action-status ok';
+        }
+        C.toast(doneMsg, 'ok', 8000);
+      } catch (err) {
+        deleting = false;
+        delConfirm.disabled = false;
+        delCancel.disabled = false;
+        delClose.disabled = false;
+        delStatus(err.message || 'Could not delete recipe.', 'err');
+      }
+    });
+  }
 })();
 </script>

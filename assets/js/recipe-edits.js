@@ -178,17 +178,17 @@
     writeQueue(q);
   }
 
-  /* ---- Sync: every queued edit in one commit ---- */
+  /* ---- Git Data API client (shared by sync & deleteRecipe) ---- */
   function bytesToText(b64) {
     var bin = atob(String(b64).replace(/\s/g, ''));
     return new TextDecoder().decode(Uint8Array.from(bin, function (c) { return c.charCodeAt(0); }));
   }
 
-  async function sync(C) {
-    var snapshot = readQueue();
-    var slugs = Object.keys(snapshot);
-    if (!slugs.length) return { committed: 0, failed: [] };
+  function encodePath(path) {
+    return path.split('/').map(encodeURIComponent).join('/');
+  }
 
+  function makeClient(C) {
     var t = C.token();
     if (!t) throw new Error('No GitHub token — save one on the <a href="' + C.BASE + '/import/">Import page</a>');
     var BRANCH = C.BRANCH || 'main';
@@ -214,6 +214,36 @@
       return data;
     }
 
+    return { BRANCH: BRANCH, api: api };
+  }
+
+  /* Remove a deleted recipe slug from _data/meal_plan.yml if scheduled. */
+  var DAY_LINE = /^((?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)):\s*(.*?)\s*$/;
+  function clearFromMealPlan(text, slug) {
+    var changed = false;
+    var out = String(text || '').split('\n').map(function (line) {
+      var m = DAY_LINE.exec(line);
+      if (!m) return line;
+      var val = m[2];
+      if ((val.charAt(0) === "'" && val.charAt(val.length - 1) === "'") ||
+          (val.charAt(0) === '"' && val.charAt(val.length - 1) === '"')) {
+        val = val.slice(1, -1);
+      }
+      if (val === slug) { changed = true; return m[1] + ": ''"; }
+      return line;
+    }).join('\n');
+    return { text: out, changed: changed };
+  }
+
+  /* ---- Sync: every queued edit in one commit ---- */
+  async function sync(C) {
+    var snapshot = readQueue();
+    var slugs = Object.keys(snapshot);
+    if (!slugs.length) return { committed: 0, failed: [] };
+
+    var client = makeClient(C);
+    var BRANCH = client.BRANCH, api = client.api;
+
     for (var attempt = 0; attempt < 4; attempt++) {
       var head = (await api('GET', '/git/ref/heads/' + BRANCH)).object.sha;
       var files = [], done = [], failed = [];
@@ -222,7 +252,7 @@
         var slug = slugs[i];
         var path = '_recipes/' + slug + '.md';
         try {
-          var file = await api('GET', '/contents/' + path.split('/').map(encodeURIComponent).join('/') + '?ref=' + head);
+          var file = await api('GET', '/contents/' + encodePath(path) + '?ref=' + head);
           var out = applyChanges(bytesToText(file.content), snapshot[slug]);
           if (out.changed) files.push({ path: path, mode: '100644', type: 'blob', content: out.text });
           done.push(slug);
@@ -257,14 +287,82 @@
     throw new Error('Could not sync — main kept changing. Try again.');
   }
 
+  /* ---- Delete: remove recipe (+ unique local image + meal plan ref) in one commit ---- */
+  function isSafeRelative(name) {
+    return typeof name === 'string' && !!name && !/^(?:https?:)?\//.test(name) && name.indexOf('..') === -1 && name.indexOf('\\') === -1;
+  }
+
+  async function deleteRecipe(C, slug, opts) {
+    if (!isSafeRelative(slug) || slug.indexOf('/') !== -1) throw new Error('Invalid recipe slug');
+    var client = makeClient(C);
+    var BRANCH = client.BRANCH, api = client.api;
+    var image = opts && isSafeRelative(opts.image) ? opts.image.trim() : '';
+    var recipePath = '_recipes/' + slug + '.md';
+
+    for (var attempt = 0; attempt < 4; attempt++) {
+      var head = (await api('GET', '/git/ref/heads/' + BRANCH)).object.sha;
+
+      try {
+        await api('GET', '/contents/' + encodePath(recipePath) + '?ref=' + head);
+      } catch (e) {
+        if (e.status === 404) {
+          discard(slug);
+          return { deleted: false, alreadyGone: true, deletedImage: false, clearedPlan: false };
+        }
+        throw e;
+      }
+
+      var files = [{ path: recipePath, mode: '100644', type: 'blob', sha: null }];
+      var deletedImage = false, clearedPlan = false;
+
+      if (image) {
+        var imgPath = 'images/' + image;
+        try {
+          await api('GET', '/contents/' + encodePath(imgPath) + '?ref=' + head);
+          files.push({ path: imgPath, mode: '100644', type: 'blob', sha: null });
+          deletedImage = true;
+        } catch (e) {
+          if (e.status !== 404) throw e;
+        }
+      }
+
+      try {
+        var plan = await api('GET', '/contents/' + encodePath('_data/meal_plan.yml') + '?ref=' + head);
+        var cleaned = clearFromMealPlan(bytesToText(plan.content), slug);
+        if (cleaned.changed) {
+          files.push({ path: '_data/meal_plan.yml', mode: '100644', type: 'blob', content: cleaned.text });
+          clearedPlan = true;
+        }
+      } catch (e) {
+        if (e.status !== 404) throw e;
+      }
+
+      var commit = await api('GET', '/git/commits/' + head);
+      var tree = await api('POST', '/git/trees', { base_tree: commit.tree.sha, tree: files });
+      var created = await api('POST', '/git/commits', { message: 'Delete ' + slug, tree: tree.sha, parents: [head] });
+      try {
+        await api('PATCH', '/git/refs/heads/' + BRANCH, { sha: created.sha });
+      } catch (e) {
+        if ((e.status === 422 || e.status === 409) && attempt < 3) continue; // main moved — redo on the new head
+        throw e;
+      }
+
+      discard(slug);
+      return { deleted: true, alreadyGone: false, deletedImage: deletedImage, clearedPlan: clearedPlan };
+    }
+    throw new Error('Could not delete — main kept changing. Try again.');
+  }
+
   var api = {
     FIELDS: FIELDS,
     applyChanges: applyChanges,
+    clearFromMealPlan: clearFromMealPlan,
     pendingFor: pendingFor,
     pendingCount: pendingCount,
     queueEdit: queueEdit,
     discard: discard,
-    sync: sync
+    sync: sync,
+    deleteRecipe: deleteRecipe
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
