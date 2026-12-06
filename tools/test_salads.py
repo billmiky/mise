@@ -2,11 +2,13 @@
 """Check _data/salads.yml, the Salad Maker's slots and saved salads.
 
 Fails on: missing or duplicate slot keys/options, a bad `pick` range, a `recipe:`
-that isn't in _recipes/, or a saved salad with no name, a duplicate name, an
-unknown slot, or more than one pick in a single-choice slot.
+that isn't in _recipes/, a `color:` that isn't a hex colour, or a saved salad with
+no name, a duplicate name, an unknown slot, or more than one pick in a single-choice
+slot.
 
 Run: python3 tools/test_salads.py
 """
+import re
 import sys
 from pathlib import Path
 
@@ -53,6 +55,9 @@ def check(data, recipe_slugs):
             seen.add(name.lower())
             if o.get("recipe") and o["recipe"] not in recipe_slugs:
                 errors.append(f"{where}: '{name}' links to recipe '{o['recipe']}', which isn't in _recipes/")
+            color = o.get("color")
+            if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", str(color)):
+                errors.append(f"{where}: '{name}' color should be a hex colour like \"#e63946\", got {color!r}")
             buy = o.get("buy")
             if buy is not None and not (isinstance(buy, list) and all(isinstance(b, str) and b.strip() for b in buy)):
                 errors.append(f"{where}: '{name}' buy should be a list of items")

@@ -102,3 +102,28 @@ test('suggested names lead with the dressing, then the base', () => {
   assert.equal(SM.suggestName({ base: ['Farro'], dressing: ['Nuoc Cham'] }), 'Nuoc Cham & Farro Salad');
   assert.equal(SM.suggestName({ base: [], dressing: [] }), 'My Salad');
 });
+
+test('colorFor uses an option\'s own color, else a guess from the name', () => {
+  const slots = [{ key: 'veggies', options: [{ name: 'Carrots', color: '#123456' }, { name: 'Bad', color: 'red' }] }];
+  assert.equal(SM.colorFor(slots, 'veggies', 'carrots'), '#123456');
+  assert.equal(SM.colorFor(slots, 'veggies', 'Cherry Tomatoes'), '#e63946');
+  assert.match(SM.colorFor(slots, 'veggies', 'Bad'), /^#[0-9a-f]{6}$/i, 'a bad color falls back to a guess');
+  assert.equal(SM.colorFor(slots, 'veggies', 'Zzyzx'), SM.colorFor(slots, 'veggies', 'zzyzx'), 'unknown names get a steady colour');
+});
+
+test('bowlArt draws the same picture for the same bowl, and a different one for another', () => {
+  const a = SM.surprise(SLOTS, rng(7));
+  const b = SM.surprise(SLOTS, rng(99));
+  assert.equal(SM.bowlArt(SLOTS, a), SM.bowlArt(SLOTS, SM.fromSaved(SLOTS, a)));
+  assert.notEqual(SM.bowlArt(SLOTS, a), SM.bowlArt(SLOTS, b));
+  assert.match(SM.bowlArt(SLOTS, a, { id: 'x' }), /clip-path="url\(#bowl-clip-x\)"/);
+  assert.doesNotMatch(SM.bowlArt(SLOTS, SM.emptyBowl(SLOTS)), /clip-path/, 'an empty bowl has nothing in it');
+});
+
+test('bowlArt escapes its title', () => {
+  assert.match(SM.bowlArt(SLOTS, SM.emptyBowl(SLOTS), { title: 'A "<b>" & c' }), /aria-label="A &quot;&lt;b&gt;&quot; &amp; c"/);
+});
+
+test('slotIcon has an icon for each usual slot and a fallback', () => {
+  for (const k of ['base', 'leaves', 'veggies', 'protein', 'crunch', 'dressing', 'mystery']) assert.match(SM.slotIcon(k), /^<svg/);
+});

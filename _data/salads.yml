@@ -8,6 +8,8 @@
 #   options   name, plus optional:
 #               recipe  slug of a recipe in _recipes/ (shown as a "make it" link)
 #               buy     what goes on the grocery list (default: the name, lowercased)
+#               color   hex colour for its swatch and its bits in the bowl pictures,
+#                       e.g. "#e63946" (default: a guess from the name)
 #
 # saved:  named salads; each lists option names per slot key. Anything not in
 #         the slot's options is still allowed (typed in on the page).
