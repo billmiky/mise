@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Build _data/grocery_list.yml from this week's meal plan.
+"""Build _data/grocery_list.yml from the meal plan.
 
-Usage: python3 tools/grocery.py
+Usage: python3 tools/grocery.py            # this week's plan
+       WEEK_OF=2026-12-28 python3 tools/grocery.py
 
 Ingredients are sorted into store sections, duplicates across recipes are merged
 (each keeps the line and the recipe it came from), and anything the pantry says
@@ -9,7 +10,8 @@ you already have goes under `have`. Sections people add to by hand (EXTRA_SECTIO
 are carried over from the existing list so a rebuild doesn't wipe them.
 
 List format:
-  week_of: '2026-10-26'
+  week_of: '2026-10-29'         # the day it was built
+  for_week: '2026-10-26'        # the Monday it was built for
   categories:
   - name: Produce
     items:                      # to buy
@@ -19,12 +21,15 @@ List format:
     have: [...]                 # same shape, already on hand
 Items in the extra sections may also be plain strings.
 """
+import os
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import yaml
+
+from plan import monday_of, parse_week, weeks
 
 ROOT = Path(__file__).resolve().parent.parent
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -215,6 +220,8 @@ def pantry_terms(pantry):
             terms.append(term)
     # on_hand comes from receipts, so take the first meaningful words of each line
     for entry in pantry.get("on_hand") or []:
+        if isinstance(entry, dict) and entry.get("source") == "grocery":
+            continue                               # see bought_keys()
         text = entry.get("item", "") if isinstance(entry, dict) else str(entry)
         clean = re.split(r"\s+\d", text)[0]
         clean = re.sub(r"[^a-z\s'-]", " ", plain(clean)).strip()
@@ -226,6 +233,24 @@ def pantry_terms(pantry):
         if words:
             terms.append(words[0])
     return terms
+
+
+def still_good(entry, today):
+    """False once something perishable is past the days it `keeps` (set by "Done shopping")."""
+    try:
+        return date.fromisoformat(str(entry["added"])[:10]) + timedelta(days=int(entry["keeps"])) >= today
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+def bought_keys(pantry, today):
+    """Merge keys of what "Done shopping" put in the pantry, leaving out what has gone off since.
+
+    Those names come from this script's own list, so they can be compared exactly. Going
+    through pantry_terms instead would let "red onion" stand in for red pepper flakes.
+    """
+    return {merge_key(e.get("item", "")) for e in pantry.get("on_hand") or []
+            if isinstance(e, dict) and e.get("source") == "grocery" and still_good(e, today)}
 
 
 def is_on_hand(ingredient, terms):
@@ -253,9 +278,18 @@ def load_yaml(path):
     return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
 
 
-def build(root=ROOT, today=None):
-    plan = load_yaml(root / "_data/meal_plan.yml")
-    terms = pantry_terms(load_yaml(root / "_data/pantry.yml"))
+def build(root=ROOT, today=None, week_of=""):
+    today = today or date.today()
+    by_week = weeks(load_yaml(root / "_data/meal_plan.yml"))
+    asked = week_of
+    week_of = parse_week(asked, monday_of(today))
+    if not asked and week_of not in by_week and by_week:
+        week_of = min(by_week)                     # nothing for this week: use the last plan saved
+    plan = by_week.get(week_of, {})
+    if not any(plan.values()):
+        return None
+    pantry = load_yaml(root / "_data/pantry.yml")
+    terms, bought = pantry_terms(pantry), bought_keys(pantry, today)
     existing = load_yaml(root / "_data/grocery_list.yml")
 
     merged = {}                                    # merge key -> item, in first-seen order
@@ -284,7 +318,7 @@ def build(root=ROOT, today=None):
     sections = {name: {"name": name} for name in order}
     for item in merged.values():
         cat = item.pop("category")
-        have = all(is_on_hand(u["text"], terms) for u in item["uses"])
+        have = all(is_on_hand(u["text"], terms) or merge_key(u["text"]) in bought for u in item["uses"])
         sections[cat].setdefault("have" if have else "items", []).append(item)
     categories = [s for s in sections.values() if s.get("items") or s.get("have")]
 
@@ -293,11 +327,14 @@ def build(root=ROOT, today=None):
         if section.get("name") in EXTRA_SECTIONS and (section.get("items") or section.get("have")):
             categories.append(section)
 
-    return {"week_of": str(today or date.today()), "categories": categories}
+    return {"week_of": str(today), "for_week": week_of, "categories": categories}
 
 
 def main():
-    data = build()
+    data = build(week_of=os.environ.get("WEEK_OF", ""))
+    if data is None:
+        print("Nothing is planned for that week, so the list was left as it is")
+        return
     out = ROOT / "_data/grocery_list.yml"
     out.write_text(yaml.dump(data, default_flow_style=False, allow_unicode=True, sort_keys=False, width=10_000),
                    encoding="utf-8")

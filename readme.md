@@ -84,6 +84,33 @@ The top of the Recipes tab is a map with every recipe on one plane: left to righ
 
 Spots are worked out in the browser by `assets/js/recipe-matrix.js` from the title, tags, ingredients, total time, difficulty and the number of ingredients and steps (tested by `node --test tools/test_recipe_matrix.mjs`). If a recipe lands somewhere wrong, pin it in its front matter with `matrix: {x: 2.5, y: -3}` (each from -5 to 5); `tools/validate_recipes.py` checks the value.
 
+# Meal plan
+
+`_data/meal_plan.yml` holds this week and, under `next:`, the week after. Nothing runs on Monday: each page shows the block whose `week_of` matches the date, and the next edit moves `next` up. The plan workflows all go through `tools/plan.py`.
+
+**Suggest Meals** (`/meal-plan/`) fills open days up to the number of dinners you choose. With **Share ingredients** on, `assets/js/kitchen.js` looks for dinners that use the same herbs and vegetables, need fewer things bought, and use up what's in the pantry, without repeating a main ingredient or cuisine too often. Saving this week's plan rebuilds the grocery list; saving next week's doesn't, so you can shop for it when you're ready (**Build Grocery List**, or **Shop for Next Week** on the grocery page).
+
+# Pantry
+
+- **Done shopping** on the grocery list moves checked items into `_data/pantry.yml` with the date and, for fresh food, roughly how many days it `keeps`.
+- **Use these soon** on the pantry page lists what has three days or fewer left. The days are rules of thumb in `assets/js/kitchen.js` (`FRESH`), not food-safety advice.
+- **We Made This** offers to take out the on-hand items the recipe used. Amounts aren't tracked, only whether you have something.
+- **Cook around this** finds recipes from a sentence like "half a cabbage, tired carrots, 30 minutes". It also understands *vegetarian*, *vegan*, *gluten-free*, *kid-friendly* and *no shrimp*, and shows how it read you. Diets come from recipe tags, so check the ingredients if it matters.
+
+# Cooking journal
+
+**We Made This** on a recipe logs the date, stars, a note and a photo. The latest note shows at the top of the recipe next time, and `/journal/` lists everything. Entries live in the recipe's front matter, newest first, with photos in `images/cooks/`:
+
+```yaml
+cooks:
+- date: 2026-12-24
+  rating: 4
+  note: Halve the sugar
+  photo: cooks/apple-squares-20261224-k3x9qa.jpg
+```
+
+Tests: `python3 tools/test_plan.py`, `node --test tools/test_kitchen.mjs tools/test_journal.mjs`.
+
 # Salad Maker
 
 The **Salads** tab (`/salad-maker/`) builds a grain-bowl salad one layer at a time: **Base**, **Light Leaves**, **Veggies**, **Protein**, **Crunch** and **Dressing**. Tap chips to fill the bowl, type your own into any slot, press ↻ to reshuffle one layer, or **Surprise Me** for a whole bowl. Your bowl is kept on the device until you start over.

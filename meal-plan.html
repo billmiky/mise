@@ -6,7 +6,8 @@ permalink: /meal-plan/
 
 {% assign plan = site.data.meal_plan %}
 {% assign days = "monday,tuesday,wednesday,thursday,friday,saturday,sunday" | split: "," %}
-{% assign week_start = plan.week_of | date: '%s' | plus: 43200 %}
+{%- comment -%} The page draws both weeks in the browser, which knows what day it is; the build might be from last week. {%- endcomment -%}
+{% capture planned_json %}{% for w in (0..1) %}{% if w == 0 %}{% assign block = plan %}{% else %}{% assign block = plan.next %}{% endif %}{% for day in days %}{% assign slug = block[day] %}{% if slug and slug != "" %}{% assign file = "_recipes/" | append: slug | append: ".md" %}{% assign r = site.recipes | where: "path", file | first %}{% if r %}{{ slug | jsonify }}:{"title":{{ r.title | jsonify }},"url":{{ r.url | relative_url | jsonify }},"image":{% if r.image %}{{ '/images/' | append: r.image | relative_url | jsonify }}{% else %}""{% endif %},"total_time":{{ r.total_time | jsonify }},"cook_time":{{ r.cook_time | jsonify }},"difficulty":{{ r.difficulty | default: "" | jsonify }},"kid_friendly":"{{ r.kid_friendly }}"},{% endif %}{% endif %}{% endfor %}{% endfor %}"":null{% endcapture %}
 
 <style>
   /* ---- Notice ---- */
@@ -168,10 +169,25 @@ permalink: /meal-plan/
     font-weight: 900;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: var(--muted);
+    color: #fff;
   }
 
+  /* ---- Week switch ---- */
+  .week-tabs { display: inline-flex; margin-bottom: 22px; border: var(--border); background: var(--card); }
+  .week-tab { padding: 10px 18px; border: 0; background: none; color: var(--ink); font-size: 0.8rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; cursor: pointer; }
+  .week-tab + .week-tab { border-left: var(--border); }
+  .week-tab small { display: block; font-size: 0.7rem; font-weight: 500; letter-spacing: 0; text-transform: none; opacity: 0.75; }
+  .week-tab[aria-selected="true"] { background: var(--ink); color: #fff; }
+  @media (max-width: 560px) { .week-tabs { display: flex; } .week-tab { flex: 1; } }
+
   /* ---- Suggest panel ---- */
+  .suggest-options { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: 0 0 14px; font-size: 0.9rem; font-weight: 700; }
+  .suggest-options label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  .suggest-options select { font: inherit; padding: 6px 8px; border: var(--border); border-radius: 0; background: var(--card); color: var(--ink); }
+  .suggest-options input { width: 19px; height: 19px; accent-color: var(--red); margin: 0; }
+  .suggest-sum { margin: 0 0 20px; padding: 12px 16px; border-left: 8px solid var(--teal); background: var(--card); font-size: 0.95rem; line-height: 1.5; }
+  .suggest-sum strong { font-weight: 900; }
+  .day-shares { margin: 0; font-size: 0.78rem; line-height: 1.3; color: var(--teal); font-weight: 700; }
   .suggest-panel-header {
     border-top: 5px solid var(--red);
     padding-top: 36px;
@@ -205,8 +221,8 @@ permalink: /meal-plan/
 
     <div class="page-header-row">
       <div class="header-left">
-        <h1 class="section-header">This Week's Menu</h1>
-        <span class="week-of-label">{% if plan.week_of %}Week of {{ week_start | date: '%B %-d, %Y' }}{% else %}No plan saved yet{% endif %}</span>
+        <h1 class="section-header">Meal Plan</h1>
+        <span class="week-of-label" id="week-label"></span>
       </div>
       <div class="header-actions">
         <button class="bauhaus-btn ghost" id="suggest-btn" type="button">Suggest Meals</button>
@@ -214,63 +230,19 @@ permalink: /meal-plan/
       </div>
     </div>
 
-    <div class="notice" id="stale-notice" hidden>
-      <span>This plan is from a previous week. Adding a recipe will start a fresh week.</span>
-      <button class="bauhaus-btn small" type="button" id="stale-suggest">Suggest This Week</button>
+    <div class="week-tabs" role="tablist" aria-label="Week">
+      <button type="button" class="week-tab" role="tab" data-week="0" aria-controls="current-plan-grid" aria-selected="true">This week<small></small></button>
+      <button type="button" class="week-tab" role="tab" data-week="1" aria-controls="current-plan-grid" aria-selected="false">Next week<small></small></button>
+    </div>
+
+    <div class="notice" id="empty-notice" hidden>
+      <span id="empty-text"></span>
+      <button class="bauhaus-btn small" type="button" id="empty-suggest">Suggest Meals</button>
     </div>
 
     <p class="action-status" id="page-status" role="status"></p>
 
-    <div class="plan-calendar" id="current-plan-grid">
-      {% for day in days %}
-        {% assign day_slug = plan[day] %}
-        {% assign offset = forloop.index0 | times: 86400 %}
-        {% assign day_date = week_start | plus: offset | date: '%b %-d' %}
-
-        {% assign matched_recipe = nil %}
-        {% if day_slug and day_slug != "" %}
-          {% for r in site.recipes %}
-            {% assign r_slug = r.path | remove: "_recipes/" | remove: ".md" %}
-            {% if r_slug == day_slug %}{% assign matched_recipe = r %}{% endif %}
-          {% endfor %}
-        {% endif %}
-
-        {% if day_slug and day_slug != "" %}
-        <div class="day-card filled" data-day="{{ day }}">
-          <div class="day-card-top">
-            <span class="day-label">{{ day | slice: 0, 3 }}<span class="day-date">{% if plan.week_of %}{{ day_date }}{% endif %}</span></span>
-            <button class="day-icon-btn" type="button" data-remove="{{ day }}" aria-label="Remove {{ day }}" title="Remove">✕</button>
-          </div>
-          {% if matched_recipe %}
-          <a href="{{ matched_recipe.url | relative_url }}" class="day-card-link">
-            {% if matched_recipe.image %}<img class="day-thumb" src="{{ '/images/' | append: matched_recipe.image | relative_url }}" alt="" loading="lazy" decoding="async">{% endif %}
-            <div class="day-body">
-              <p class="day-title">{{ matched_recipe.title }}</p>
-              <div class="day-meta">
-                {% assign _t = matched_recipe.total_time | default: matched_recipe.cook_time %}
-                {% if _t %}<span class="badge time">{% include minutes.html m=_t %}</span>{% endif %}
-                {% if matched_recipe.difficulty %}<span class="badge {{ matched_recipe.difficulty }}">{{ matched_recipe.difficulty }}</span>{% endif %}
-                {% if matched_recipe.kid_friendly == true or matched_recipe.kid_friendly == "true" %}<span class="badge kid">Kids</span>{% endif %}
-              </div>
-            </div>
-          </a>
-          {% else %}
-          <div class="day-body"><p class="day-title">{{ day_slug }}</p></div>
-          {% endif %}
-        </div>
-        {% else %}
-        <div class="day-card empty" data-day="{{ day }}">
-          <div class="day-card-top">
-            <span class="day-label">{{ day | slice: 0, 3 }}<span class="day-date">{% if plan.week_of %}{{ day_date }}{% endif %}</span></span>
-          </div>
-          <div class="day-empty-body">
-            <span class="rest-label">Rest night</span>
-            <a class="pick-link" href="{{ '/recipes/' | relative_url }}">+ Pick a recipe</a>
-          </div>
-        </div>
-        {% endif %}
-      {% endfor %}
-    </div>
+    <div class="plan-calendar" id="current-plan-grid"></div>
 
     <div id="suggest-panel" hidden>
       <div class="suggest-panel-header">
@@ -284,77 +256,140 @@ permalink: /meal-plan/
             <button class="bauhaus-btn" type="button" id="save-btn">Save This Plan</button>
           </div>
         </div>
+        <div class="suggest-options">
+          <label>Dinners
+            <select id="dinner-count">{% for n in (1..7) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select>
+          </label>
+          <label><input type="checkbox" id="share-toggle"> Share ingredients between dinners</label>
+        </div>
+        <p class="suggest-sum" id="suggest-sum" hidden></p>
         <p class="action-status" id="save-status" role="status"></p>
       </div>
       <div class="plan-calendar" id="suggest-grid"></div>
     </div>
 
-    <p class="edit-hint">Suggestions skip anything made in the last two weeks, desserts and sides, and out-of-season recipes, and favour your top-rated dishes. You can also edit <code>_data/meal_plan.yml</code> by hand.</p>
+    <p class="edit-hint">Suggestions skip anything made in the last two weeks, desserts and sides, and out-of-season recipes, and favour your top-rated dishes. With <strong>Share ingredients</strong> on, they also pick dinners that use the same herbs and vegetables, and anything in your pantry that needs using up. You can also edit <code>_data/meal_plan.yml</code> by hand.</p>
 
   </main>
 </div>
 
+<script src="{{ '/assets/js/pantry-match.js' | relative_url }}"></script>
+<script src="{{ '/assets/js/kitchen.js' | relative_url }}"></script>
 <script>
 (function () {
-  var C = window.Chowdown;
+  var C = window.Chowdown, K = window.Kitchen;
   var DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-  var SKIP_TAGS = new Set(['dessert', 'desserts', 'side-dish', 'side', 'sides', 'breakfast', 'baking', 'dressing', 'sauce', 'snack']);
+  var SKIP_TAGS = new Set(['dessert', 'desserts', 'side-dish', 'side', 'sides', 'breakfast', 'baking', 'dressing', 'sauce', 'snack', 'beverage']);
   var NOT_DINNER = /breakfast|brunch|dessert|cake|cobbler|side|snack|sauce|condiment|granola|dressing/;
   var DRAFT_KEY = 'plan-draft';
   var PLAN = {{ plan | jsonify }} || {};
+  var PANTRY = {{ site.data.pantry | jsonify }} || {};
+  var known = { {{ planned_json }} };        // recipes in the saved plan, by slug
 
-  var monday = C.mondayOf(new Date());
-  var weekOf = C.isoDate(monday);
-  var planIsCurrent = PLAN.week_of && String(PLAN.week_of).slice(0, 10) === weekOf;
-  var todayIdx = (new Date().getDay() + 6) % 7;
+  var today = new Date();
+  var todayIdx = (today.getDay() + 6) % 7;
+  var weeks = [0, 7].map(function (offset) {
+    var monday = C.addDays(C.mondayOf(today), offset);
+    var weekOf = C.isoDate(monday);
+    var saved = C.planFor(PLAN, weekOf) || {}, days = {};
+    DAYS.forEach(function (d) { days[d] = saved[d] || ''; });
+    return { monday: monday, weekOf: weekOf, days: days };
+  });
+  var view = new URLSearchParams(location.search).get('week') === 'next' ? 1 : 0;
 
   var pageStatus = document.getElementById('page-status');
+  var saveStatus = document.getElementById('save-status');
   function status(el, html, cls) {
     el.innerHTML = html;
     el.className = 'action-status' + (cls ? ' ' + cls : '');
   }
 
-  /* ---- Current plan: highlight today, flag stale week ---- */
-  if (planIsCurrent) {
-    var todayCard = document.querySelector('#current-plan-grid .day-card[data-day="' + DAYS[todayIdx] + '"]');
-    if (todayCard) {
-      todayCard.classList.add('today');
-      todayCard.querySelector('.day-card-top').insertAdjacentHTML('beforeend', '<span class="today-pill">Today</span>');
-      var remove = todayCard.querySelector('.day-icon-btn');
-      if (remove) todayCard.querySelector('.day-card-top').appendChild(remove);
-    }
-  } else if (PLAN.week_of) {
-    document.getElementById('stale-notice').hidden = false;
+  function cap(day) { return day.charAt(0).toUpperCase() + day.slice(1); }
+  function dayLabel(i) {
+    var d = C.addDays(weeks[view].monday, i);
+    return '<span class="day-label">' + DAYS[i].slice(0, 3) + '<span class="day-date">' +
+      d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '</span></span>';
   }
 
-  document.querySelectorAll('[data-remove]').forEach(function (btn) {
-    btn.addEventListener('click', async function (e) {
-      e.preventDefault();
-      var day = btn.dataset.remove;
-      var card = btn.closest('.day-card');
-      card.classList.add('removing');
-      try {
-        await C.triggerWorkflow('plan-remove.yml', { day: day });
-        card.classList.remove('removing', 'filled');
-        card.classList.add('empty');
-        card.querySelector('.day-card-link, .day-body').outerHTML =
-          '<div class="day-empty-body"><span class="rest-label">Rest night</span>' +
-          '<a class="pick-link" href="' + C.BASE + '/recipes/">+ Pick a recipe</a></div>';
-        btn.remove();
-        C.toast('Removed from ' + day.charAt(0).toUpperCase() + day.slice(1), 'ok');
-      } catch (err) {
-        card.classList.remove('removing');
-        C.toast('Could not remove: ' + err.message, 'err');
-      }
+  function badgeHtml(r) {
+    var out = '';
+    var t = r.total_time || r.cook_time;
+    if (t) out += '<span class="badge time">' + C.escapeHtml(C.formatMinutes(t)) + '</span>';
+    if (r.difficulty) out += '<span class="badge ' + C.escapeHtml(r.difficulty) + '">' + C.escapeHtml(r.difficulty) + '</span>';
+    if (r.kid_friendly === 'true') out += '<span class="badge kid">Kids</span>';
+    return out;
+  }
+
+  function recipeHtml(r, extra) {
+    return '<a class="day-card-link" href="' + C.escapeHtml(r.url) + '">' +
+      (r.image ? '<img class="day-thumb" src="' + C.escapeHtml(r.image) + '" alt="" loading="lazy" decoding="async">' : '') +
+      '<div class="day-body"><p class="day-title">' + C.escapeHtml(r.title) + '</p>' + (extra || '') +
+      '<div class="day-meta">' + badgeHtml(r) + '</div></div></a>';
+  }
+
+  /* ---- The saved plan ---- */
+  function renderPlan() {
+    var week = weeks[view];
+    document.getElementById('week-label').textContent =
+      'Week of ' + week.monday.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+    document.querySelectorAll('.week-tab').forEach(function (tab, i) {
+      tab.setAttribute('aria-selected', String(i === view));
+      var n = DAYS.filter(function (d) { return weeks[i].days[d]; }).length;
+      tab.querySelector('small').textContent = n ? n + ' dinner' + (n === 1 ? '' : 's') : 'Nothing yet';
     });
+
+    var any = DAYS.some(function (d) { return week.days[d]; });
+    document.getElementById('empty-notice').hidden = any;
+    document.getElementById('empty-text').textContent = 'Nothing is planned for ' + (view ? 'next' : 'this') + ' week yet.';
+    document.getElementById('grocery-btn').disabled = !any;
+
+    document.getElementById('current-plan-grid').innerHTML = DAYS.map(function (day, i) {
+      var slug = week.days[day], r = known[slug];
+      var isToday = view === 0 && i === todayIdx;
+      return '<div class="day-card ' + (slug ? 'filled' : 'empty') + (isToday ? ' today' : '') + '" data-day="' + day + '">' +
+        '<div class="day-card-top">' + dayLabel(i) + (isToday ? '<span class="today-pill">Today</span>' : '') +
+        (slug ? '<button class="day-icon-btn" type="button" data-remove="' + day + '" aria-label="Remove ' + day + '" title="Remove">✕</button>' : '') + '</div>' +
+        (r ? recipeHtml(r) : slug ? '<div class="day-body"><p class="day-title">' + C.escapeHtml(slug) + '</p></div>' :
+          '<div class="day-empty-body"><span class="rest-label">Rest night</span>' +
+          '<a class="pick-link" href="' + C.BASE + '/recipes/">+ Pick a recipe</a></div>') + '</div>';
+    }).join('');
+  }
+
+  document.querySelector('.week-tabs').addEventListener('click', function (e) {
+    var tab = e.target.closest('.week-tab');
+    if (!tab || +tab.dataset.week === view) return;
+    view = +tab.dataset.week;
+    picks = [];
+    document.getElementById('suggest-panel').hidden = true;
+    status(pageStatus, '');
+    status(saveStatus, '');
+    renderPlan();
+    restoreDraft();
+  });
+
+  document.getElementById('current-plan-grid').addEventListener('click', async function (e) {
+    var btn = e.target.closest('[data-remove]');
+    if (!btn) return;
+    var day = btn.dataset.remove, week = weeks[view], card = btn.closest('.day-card');
+    card.classList.add('removing');
+    try {
+      await C.triggerWorkflow('plan-remove.yml', { day: day, week_of: week.weekOf });
+      week.days[day] = '';
+      renderPlan();
+      C.toast('Removed from ' + cap(day), 'ok');
+    } catch (err) {
+      card.classList.remove('removing');
+      C.toast('Could not remove: ' + err.message, 'err');
+    }
   });
 
   document.getElementById('grocery-btn').addEventListener('click', async function () {
     var btn = this;
+    if (view === 1 && !window.confirm('Build the grocery list for next week? It replaces the current list, except things you added yourself.')) return;
     btn.disabled = true;
     status(pageStatus, 'Building grocery list…');
     try {
-      await C.triggerWorkflow('grocery-rebuild.yml', {});
+      await C.triggerWorkflow('grocery-rebuild.yml', { week_of: weeks[view].weekOf });
       status(pageStatus, '✓ Queued — <a href="' + C.BASE + '/grocery-list/">view grocery list</a> in about a minute', 'ok');
     } catch (e) {
       status(pageStatus, '✗ ' + e.message, 'err');
@@ -364,35 +399,45 @@ permalink: /meal-plan/
   });
 
   /* ---- Suggestions ---- */
-  var recipes = null;      // from search.json, keyed by slug
+  var recipes = null;      // from planner.json, keyed by slug
   var pool = [];           // eligible slugs in weighted-random order
   var picks = [];          // [{slug, kept}] per day; slug '' = rest night
+  var seen = new Set();    // swapped away, so ↻ keeps offering something new
+
+  var countEl = document.getElementById('dinner-count');
+  var shareEl = document.getElementById('share-toggle');
+  countEl.value = String(C.load('plan-dinners', 5));
+  shareEl.checked = C.load('plan-share', true);
 
   function currentSeason() {
-    var m = new Date().getMonth();
+    var m = weeks[view].monday.getMonth();
     return ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'fall', 'fall', 'fall', 'winter'][m];
   }
 
   async function loadRecipes() {
     if (recipes) return;
-    var list = await fetch(C.BASE + '/search.json').then(function (r) { return r.json(); });
+    var resp = await fetch(C.BASE + '/planner.json');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    var list = await resp.json();
     recipes = {};
-    list.forEach(function (r) { recipes[r.slug] = r; });
+    list.forEach(function (r) { recipes[r.slug] = r; known[r.slug] = r; });
   }
 
   function buildPool() {
     var season = currentSeason();
-    var used = new Set(picks.map(function (p) { return p.slug; }).filter(Boolean));
+    // Not the same dinner two weeks running
+    var used = new Set(picks.map(function (p) { return p.slug; }));
+    weeks.forEach(function (w) { DAYS.forEach(function (d) { used.add(w.days[d]); }); });
     var eligible = Object.keys(recipes).filter(function (slug) {
       var r = recipes[slug];
       if (used.has(slug)) return false;
+      if (r.rating && r.rating < 3) return false;
       var days = C.daysSince(r.last_made);
       if (days !== null && days < 14) return false;
-      var tags = (r.tags || '').toLowerCase().split(/\s+/);
-      if (tags.some(function (t) { return SKIP_TAGS.has(t); })) return false;
+      if ((r.tags || []).some(function (t) { return SKIP_TAGS.has(String(t).toLowerCase()); })) return false;
       var cat = (r.category || '').toLowerCase();
       if (cat && !/dinner|main|soup|stew/.test(cat) && NOT_DINNER.test(cat)) return false;
-      var seasons = (r.season || '').toLowerCase().split(/\s+/).filter(Boolean);
+      var seasons = [].concat(r.season || []).map(function (s) { return String(s).toLowerCase(); });
       if (seasons.length && seasons.indexOf('all') === -1 && seasons.indexOf(season) === -1) return false;
       return true;
     });
@@ -406,48 +451,59 @@ permalink: /meal-plan/
       .map(function (x) { return x.slug; });
   }
 
-  function nextFromPool() {
-    return pool.length ? pool.shift() : '';
+  // Next week's dinners can't use up something that will be gone by Monday
+  function cookFrom() { return C.isoDate(view ? weeks[view].monday : today); }
+
+  function planned() {
+    return picks.filter(function (p) { return p.slug; }).map(function (p) { return recipes[p.slug]; });
+  }
+
+  // `n` new dinners that go with what's already picked. Part of the pool, so every shuffle differs.
+  function choose(n) {
+    var free = pool.filter(function (s) { return !seen.has(s) && !picks.some(function (p) { return p.slug === s; }); });
+    if (!free.length) { seen.clear(); free = pool.filter(function (s) { return !picks.some(function (p) { return p.slug === s; }); }); }
+    if (!shareEl.checked) return free.slice(0, n);
+    return K.suggestWeek(free.slice(0, 110).map(function (s) { return recipes[s]; }), planned(), n, PANTRY, cookFrom())
+      .map(function (r) { return r.slug; });
   }
 
   function saveDraft() {
-    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ weekOf: weekOf, picks: picks })); } catch (e) {}
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ weekOf: weeks[view].weekOf, picks: picks })); } catch (e) {}
   }
 
-  function badgeHtml(r) {
-    var out = '';
-    var t = r.total_time || r.cook_time;
-    if (t) out += '<span class="badge time">' + C.escapeHtml(C.formatMinutes(t)) + '</span>';
-    if (r.difficulty) out += '<span class="badge ' + C.escapeHtml(r.difficulty) + '">' + C.escapeHtml(r.difficulty) + '</span>';
-    if (r.kid_friendly === 'true') out += '<span class="badge kid">Kids</span>';
-    return out;
+  function list(words) {
+    return words.length < 2 ? words.join('') : words.slice(0, -1).join(', ') + ' and ' + words[words.length - 1];
   }
 
   function renderSuggestions() {
+    var sum = K.summarize(planned(), PANTRY, cookFrom());
     var grid = document.getElementById('suggest-grid');
     grid.innerHTML = picks.map(function (p, i) {
-      var d = new Date(monday); d.setDate(monday.getDate() + i);
-      var label = DAYS[i].slice(0, 3) + '<span class="day-date">' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '</span>';
       var r = p.slug && recipes[p.slug];
       var controls = '<span>' +
         (p.kept ? '<span class="kept-badge">Planned&nbsp;</span>' : '') +
         '<button class="day-icon-btn" type="button" data-swap="' + i + '" aria-label="Swap ' + DAYS[i] + '" title="Swap">↻</button>' +
         (r ? '<button class="day-icon-btn" type="button" data-skip="' + i + '" aria-label="Make ' + DAYS[i] + ' a rest night" title="Rest night">✕</button>' : '') +
         '</span>';
-      var top = '<div class="day-card-top"><span class="day-label">' + label + '</span>' + controls + '</div>';
+      var top = '<div class="day-card-top">' + dayLabel(i) + controls + '</div>';
       if (!r) {
         return '<div class="day-card suggest-card empty">' + top +
           '<div class="day-empty-body"><span class="rest-label">Rest night</span></div></div>';
       }
+      var shares = sum.shared.filter(function (x) { return x.slugs.indexOf(p.slug) !== -1; }).map(function (x) { return x.name; });
       return '<div class="day-card suggest-card filled">' + top +
-        '<a class="day-card-link" href="' + C.escapeHtml(r.url) + '">' +
-        '<img class="day-thumb" src="' + C.escapeHtml(r.image) + '" alt="" loading="lazy">' +
-        '<div class="day-body"><p class="day-title">' + C.escapeHtml(r.title) + '</p>' +
-        '<div class="day-meta">' + badgeHtml(r) + '</div></div></a></div>';
+        recipeHtml(r, shares.length ? '<p class="day-shares">Shares ' + C.escapeHtml(list(shares.slice(0, 4))) + '</p>' : '') + '</div>';
     }).join('');
 
+    var n = planned().length, sumEl = document.getElementById('suggest-sum');
+    sumEl.hidden = !n;
+    sumEl.innerHTML = '<strong>' + n + ' dinner' + (n === 1 ? '' : 's') + ', about ' + sum.buy + ' things to buy.</strong>' +
+      (sum.shared.length ? ' ' + sum.shared.length + ' fresh ingredient' + (sum.shared.length === 1 ? ' gets' : 's get') + ' used more than once: ' +
+        C.escapeHtml(list(sum.shared.slice(0, 8).map(function (x) { return x.name + ' ×' + x.slugs.length; }))) + '.' : '') +
+      (sum.usesSoon.length ? ' Uses up your ' + C.escapeHtml(list(sum.usesSoon)) + '.' : '');
+
     document.getElementById('suggest-week-label').textContent =
-      'Week of ' + monday.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+      'Week of ' + weeks[view].monday.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
     document.getElementById('suggest-panel').hidden = false;
     saveDraft();
   }
@@ -455,22 +511,20 @@ permalink: /meal-plan/
   document.getElementById('suggest-grid').addEventListener('click', function (e) {
     var swap = e.target.closest('[data-swap]');
     var skip = e.target.closest('[data-skip]');
+    if (!swap && !skip) return;
+    var i = +(swap || skip).dataset[swap ? 'swap' : 'skip'];
+    var old = picks[i];
+    if (old.slug) seen.add(old.slug);
+    picks[i] = { slug: '', kept: false };
     if (swap) {
-      var i = +swap.dataset.swap;
-      var next = nextFromPool();
-      if (!next) { C.toast('No more eligible recipes — try Shuffle All', 'err'); return; }
-      if (picks[i].slug && !picks[i].kept) pool.push(picks[i].slug);
-      picks[i] = { slug: next, kept: false };
-      renderSuggestions();
-    } else if (skip) {
-      var j = +skip.dataset.skip;
-      if (picks[j].slug && !picks[j].kept) pool.unshift(picks[j].slug);
-      picks[j] = { slug: '', kept: false };
-      renderSuggestions();
+      var next = choose(1)[0];
+      if (!next) { picks[i] = old; C.toast('No more eligible recipes', 'err'); return; }
+      picks[i].slug = next;
     }
+    renderSuggestions();
   });
 
-  // Keep days already planned this week; fill the rest
+  // Keep the days already planned; fill open ones (from today on) up to the number of dinners asked for
   async function suggest(fresh) {
     var btn = document.getElementById('suggest-btn');
     btn.disabled = true;
@@ -482,35 +536,56 @@ permalink: /meal-plan/
       btn.disabled = false;
       return;
     }
-    picks = DAYS.map(function (day) {
-      var slug = !fresh && planIsCurrent && PLAN[day];
-      return slug && recipes[slug] ? { slug: slug, kept: true } : { slug: '', kept: false };
+    var week = weeks[view], first = view === 0 ? todayIdx : 0;
+    picks = DAYS.map(function (day, i) {
+      var slug = week.days[day];
+      // Shuffle All replaces planned days too, but not ones already behind us
+      return slug && recipes[slug] && (!fresh || i < first) ? { slug: slug, kept: true } : { slug: '', kept: false };
     });
+    if (!fresh) seen.clear();
     buildPool();
-    picks.forEach(function (p) { if (!p.slug) p.slug = nextFromPool(); });
+    var open = [];
+    picks.forEach(function (p, i) { if (!p.slug && i >= first) open.push(i); });
+    var ahead = picks.filter(function (p, i) { return p.slug && i >= first; }).length;
+    var chosen = choose(Math.min(open.length, Math.max(0, +countEl.value - ahead)));
+    chosen.forEach(function (slug, n) { picks[open[n]].slug = slug; });
     status(pageStatus, '');
+    status(saveStatus, '');
     btn.disabled = false;
     renderSuggestions();
     document.getElementById('suggest-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   document.getElementById('suggest-btn').addEventListener('click', function () { suggest(false); });
-  document.getElementById('stale-suggest').addEventListener('click', function () { suggest(false); });
-  document.getElementById('shuffle-btn').addEventListener('click', function () { suggest(true); });
+  document.getElementById('empty-suggest').addEventListener('click', function () { suggest(false); });
+  document.getElementById('shuffle-btn').addEventListener('click', function () {
+    picks.forEach(function (p) { if (p.slug) seen.add(p.slug); });
+    suggest(true);
+  });
+  countEl.addEventListener('change', function () { C.save('plan-dinners', +countEl.value); suggest(false); });
+  shareEl.addEventListener('change', function () { C.save('plan-share', shareEl.checked); suggest(false); });
 
   document.getElementById('save-btn').addEventListener('click', async function () {
-    var btn = this;
-    var saveStatus = document.getElementById('save-status');
-    var inputs = { week_of: weekOf };
-    DAYS.forEach(function (day, i) { inputs[day] = picks[i].slug || ''; });
+    var btn = this, week = weeks[view], isNext = view === 1;
+    // Next week's plan leaves the grocery list alone: you may still be shopping from this week's
+    var inputs = { week_of: week.weekOf, groceries: isNext ? 'false' : 'true' };
+    DAYS.forEach(function (day, i) {
+      // A planned slug whose recipe file is gone isn't in picks; keep it rather than dropping it silently
+      inputs[day] = picks[i].slug || (week.days[day] && !recipes[week.days[day]] ? week.days[day] : '');
+    });
 
     btn.disabled = true;
     status(saveStatus, 'Saving…');
     try {
       await C.triggerWorkflow('plan-save.yml', inputs);
-      try { await C.triggerWorkflow('grocery-rebuild.yml', {}); } catch (_) {}
       try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
-      status(saveStatus, '✓ Saved — the plan and grocery list will update in about a minute. Reload to see them.', 'ok');
+      DAYS.forEach(function (day) { week.days[day] = inputs[day]; });
+      renderPlan();
+      document.getElementById('suggest-panel').hidden = true;
+      status(pageStatus, isNext
+        ? '✓ Saved for next week. When you’re ready to shop for it, press Build Grocery List.'
+        : '✓ Saved — the <a href="' + C.BASE + '/grocery-list/">grocery list</a> updates in about a minute.', 'ok');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
       status(saveStatus, '✗ ' + e.message, 'err');
     } finally {
@@ -519,15 +594,21 @@ permalink: /meal-plan/
   });
 
   // Restore an unsaved draft (e.g. after opening a suggested recipe and coming back)
-  try {
-    var draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
-    if (draft && draft.weekOf === weekOf && draft.picks && draft.picks.length === 7) {
+  function restoreDraft() {
+    try {
+      var draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
+      if (!draft || draft.weekOf !== weeks[view].weekOf || !draft.picks || draft.picks.length !== 7) return;
+      var asked = view;
       loadRecipes().then(function () {
+        if (view !== asked) return;
         picks = draft.picks.map(function (p) { return recipes[p.slug] ? p : { slug: '', kept: false }; });
         buildPool();
         renderSuggestions();
       }).catch(function () {});
-    }
-  } catch (e) {}
+    } catch (e) {}
+  }
+
+  renderPlan();
+  restoreDraft();
 })();
 </script>

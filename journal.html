@@ -1,0 +1,69 @@
+---
+layout: default
+title: Cooking Journal
+permalink: /journal/
+---
+
+<style>
+  .journal-wrap { max-width: 760px; }
+  .journal-stats { margin: 0 0 28px; font-size: 1.05rem; font-weight: 600; line-height: 1.5; }
+  .journal-month { margin: 36px 0 0; padding-bottom: 6px; border-bottom: 3px solid var(--ink); font-size: 1.05rem; font-weight: 900; text-transform: uppercase; }
+  .journal-entries { list-style: none; margin: 0; padding: 0; }
+  .journal-entries li { display: flex; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .journal-entries img { width: 104px; height: 104px; object-fit: cover; border: var(--border); flex-shrink: 0; background: var(--line); }
+  .journal-entries h3 { margin: 0 0 2px; font-size: 1.05rem; font-weight: 800; line-height: 1.25; }
+  .journal-entries h3 a { text-decoration: none; }
+  .journal-entries h3 a:hover { color: var(--red); }
+  .journal-entries time { margin-right: 10px; font-size: 0.88rem; color: var(--muted); font-weight: 600; }
+  .journal-entries p { margin: 6px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+</style>
+
+<div class="bauhaus-home-layout">
+  {% include sidebar.html %}
+  <main class="bauhaus-page-content">
+    <div class="page-header-row">
+      <h1 class="section-header">Cooking Journal</h1>
+    </div>
+    <div class="journal-wrap" id="journal"></div>
+  </main>
+</div>
+
+<script>
+(function () {
+  var C = window.Chowdown;
+  // Recipes cooked before the journal existed only have a last_made date
+  var recipes = [{% assign first = true %}{% for r in site.recipes %}{% if r.cooks or r.last_made %}{% unless first %},{% endunless %}{% assign first = false %}{"title":{{ r.title | jsonify }},"url":{{ r.url | relative_url | jsonify }},"image":{{ r.image | jsonify }},"last_made":"{{ r.last_made }}","cooks":{{ r.cooks | jsonify }}}{% endif %}{% endfor %}];
+  var entries = [];
+  recipes.forEach(function (r) {
+    (r.cooks || [{ date: r.last_made }]).forEach(function (c) {
+      var d = C.parseDate(c.date);
+      if (d) entries.push({ recipe: r, cook: c, date: d });
+    });
+  });
+  entries.sort(function (a, b) { return b.date - a.date; });
+
+  var root = document.getElementById('journal');
+  if (!entries.length) {
+    root.innerHTML = '<div class="empty-state">Nothing here yet. Press &ldquo;We Made This&rdquo; on a recipe after dinner.</div>';
+    return;
+  }
+
+  var most = recipes.map(function (r) { return { r: r, n: entries.filter(function (e) { return e.recipe === r; }).length }; })
+    .sort(function (a, b) { return b.n - a.n; })[0];
+  var html = '<p class="journal-stats">' + entries.length + ' cook' + (entries.length === 1 ? '' : 's') + ' of ' + recipes.length +
+    ' recipe' + (recipes.length === 1 ? '' : 's') + '.' + (most.n > 1 ? ' Most made: <a href="' + C.escapeHtml(most.r.url) + '">' + C.escapeHtml(most.r.title) + '</a>, ' + most.n + ' times.' : '') + '</p>';
+
+  var month = '';
+  entries.forEach(function (e) {
+    var m = e.date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    if (m !== month) { html += (month ? '</ul>' : '') + '<h2 class="journal-month">' + m + '</h2><ul class="journal-entries">'; month = m; }
+    var n = +e.cook.rating || 0, img = e.cook.photo || e.recipe.image;
+    html += '<li>' + (img ? '<img src="' + C.escapeHtml(C.BASE + '/images/' + img) + '" alt="" loading="lazy">' : '') + '<div>' +
+      '<h3><a href="' + C.escapeHtml(e.recipe.url) + '">' + C.escapeHtml(e.recipe.title) + '</a></h3>' +
+      '<time datetime="' + C.isoDate(e.date) + '">' + e.date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '</time>' +
+      (n ? '<span class="stars" aria-label="' + n + ' out of 5 stars">' + '★'.repeat(n) + '<span class="off">' + '★'.repeat(5 - n) + '</span></span>' : '') +
+      (e.cook.note ? '<p>' + C.escapeHtml(e.cook.note) + '</p>' : '') + '</div></li>';
+  });
+  root.innerHTML = html + '</ul>';
+})();
+</script>

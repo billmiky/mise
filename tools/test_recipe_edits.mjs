@@ -173,6 +173,32 @@ test('deleteRecipe reports alreadyGone when recipe is 404 and retries on non-fas
   assert.equal(gh2.commits[1].parents[0], 'c-other');
 });
 
+test('commitFiles changes several files and a photo in one commit, and redoes it if main moved', async () => {
+  const gh = fakeGitHub({ moveOnce: true, extraFiles: { 'x.yml': 'one', 'same.yml': 'same', 'old.jpg': 'img' } });
+  let calls = 0;
+  const r = await E.commitFiles(C, {
+    paths: ['x.yml', 'same.yml', 'missing.yml'], message: 'Two things',
+    remove: ['old.jpg', 'gone.jpg'],
+    change: (t) => { calls++; assert.equal(t['missing.yml'], null); return { 'x.yml': t['x.yml'] + ' two', 'same.yml': t['same.yml'] }; }
+  });
+  assert.equal(calls, 2);
+  assert.equal(r.committed, true);
+  assert.equal(r.texts['x.yml'], 'one two');
+  assert.deepEqual(gh.tree.map((f) => f.path), ['x.yml', 'old.jpg'], 'unchanged and missing files stay out of the commit');
+});
+
+test('clearFromMealPlan also clears next week', () => {
+  const r = clearFromMealPlan("week_of: '2026-12-21'\nmonday: a\nnext:\n  week_of: '2026-12-28'\n  friday: a\n  sunday: b\n", 'a');
+  assert.equal(r.text, "week_of: '2026-12-21'\nmonday: ''\nnext:\n  week_of: '2026-12-28'\n  friday: ''\n  sunday: b\n");
+});
+
+test('deleteRecipe takes its journal photos with it', async () => {
+  const gh = fakeGitHub({ extraFiles: { 'images/cooks/a-1.jpg': 'img',
+    '_recipes/a.md': '---\ntitle: A\ncooks:\n- date: 2026-12-24\n  photo: cooks/a-1.jpg\n- date: 2026-12-01\n  photo: cooks/a-0.jpg\n---\n' } });
+  await E.deleteRecipe(C, 'a');
+  assert.deepEqual(gh.tree.map((f) => f.path), ['_recipes/a.md', 'images/cooks/a-1.jpg']);
+});
+
 test('deleteRecipe rejects invalid slugs', async () => {
   await assert.rejects(() => E.deleteRecipe(C, '../secret'), /Invalid recipe slug/);
   await assert.rejects(() => E.deleteRecipe(C, 'sub/recipe'), /Invalid recipe slug/);

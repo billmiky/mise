@@ -136,6 +136,17 @@ window.Chowdown = (function () {
     return mon;
   }
 
+  /* ---- Meal plan ----
+     _data/meal_plan.yml holds one week, plus the week after under `next`. Returns the block for
+     the week starting on `weekOf` (YYYY-MM-DD), or null. See tools/plan.py. */
+  function planFor(plan, weekOf) {
+    return [plan, plan && plan.next].filter(function (w) {
+      return w && w.week_of && String(w.week_of).slice(0, 10) === weekOf;
+    })[0] || null;
+  }
+
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+
   /* ---- Time ("30", "45 minutes", "10 mins" → "30 min", "1 hr 15 min") ---- */
   function minutes(raw) {
     var n = parseInt(raw, 10);
@@ -189,6 +200,8 @@ window.Chowdown = (function () {
     relativeDays: relativeDays,
     isoDate: isoDate,
     mondayOf: mondayOf,
+    addDays: addDays,
+    planFor: planFor,
     minutes: minutes,
     formatMinutes: formatMinutes,
     escapeHtml: escapeHtml,

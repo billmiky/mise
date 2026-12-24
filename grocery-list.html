@@ -47,7 +47,18 @@ permalink: /grocery-list/
 
   .grocery-progress.complete .progress-fill { background: var(--teal); }
 
-  .progress-actions { display: flex; gap: 8px; }
+  .progress-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* ---- Done shopping ---- */
+  .shop-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 22px; border: var(--border-heavy); background: var(--card); color: var(--ink); box-shadow: 10px 10px 0 0 var(--teal); }
+  .shop-dialog::backdrop { background: rgba(17, 17, 17, 0.6); }
+  .shop-dialog h2 { margin: 0 0 8px; font-size: 1.3rem; font-weight: 900; text-transform: uppercase; }
+  .shop-dialog p { margin: 0 0 12px; color: var(--muted); font-size: 0.92rem; }
+  .shop-items { list-style: none; margin: 0 0 16px; padding: 0; }
+  .shop-items label { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-weight: 600; cursor: pointer; }
+  .shop-items input { width: 20px; height: 20px; accent-color: var(--teal); margin: 0; flex-shrink: 0; }
+  .shop-items small { margin-left: auto; color: var(--muted); font-weight: 500; white-space: nowrap; }
+  .shop-actions { display: flex; justify-content: flex-end; gap: 14px; }
 
   /* ---- Categories ---- */
   .category-header {
@@ -242,13 +253,15 @@ permalink: /grocery-list/
     <div class="page-header-row">
       <div class="header-left">
         <h1 class="section-header">Grocery List</h1>
-        {% if list.week_of %}
-          {% assign _wk = list.week_of | date: '%s' | plus: 43200 %}
-          <span class="week-of-label">Week of {{ _wk | date: '%B %-d' }}</span>
+        {% assign _for = list.for_week | default: list.week_of %}
+        {% if _for %}
+          {% assign _wk = _for | date: '%s' | plus: 43200 %}
+          <span class="week-of-label" id="week-label">Week of {{ _wk | date: '%B %-d' }}</span>
         {% endif %}
       </div>
       <div class="header-actions">
         <button class="bauhaus-btn ghost" id="rebuild-btn" type="button">Rebuild from Plan</button>
+        <button class="bauhaus-btn ghost" id="rebuild-next-btn" type="button" hidden>Shop for Next Week</button>
         <button class="bauhaus-btn ghost" id="clear-btn" type="button" hidden>Clear List</button>
       </div>
     </div>
@@ -263,13 +276,28 @@ permalink: /grocery-list/
     <div class="grocery-wrap" id="grocery"></div>
 
     <p class="edit-hint">
-      Checkmarks are saved on this device. &ldquo;Rebuild from Plan&rdquo; regenerates the list from this week&rsquo;s plan and keeps anything you added yourself.
+      Checkmarks are saved on this device. &ldquo;Done shopping&rdquo; moves what you checked off into the <a href="{{ '/pantry/' | relative_url }}">pantry</a>. &ldquo;Rebuild from Plan&rdquo; regenerates the list from this week&rsquo;s plan and keeps anything you added yourself.
     </p>
+
+    <dialog class="shop-dialog" id="shop-dialog" aria-labelledby="shop-title">
+      <form method="dialog" id="shop-form">
+        <h2 id="shop-title">Done shopping</h2>
+        <p>These come off the list. Keep the ones ticked that should go in your pantry.</p>
+        <ul class="shop-items" id="shop-items"></ul>
+        <p class="action-status" id="shop-status" role="status"></p>
+        <div class="shop-actions">
+          <button class="bauhaus-btn ghost" type="button" id="shop-cancel">Cancel</button>
+          <button class="bauhaus-btn" type="submit" id="shop-save">Put away</button>
+        </div>
+      </form>
+    </dialog>
 
   </main>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
+<script src="{{ '/assets/js/pantry-match.js' | relative_url }}"></script>
+<script src="{{ '/assets/js/kitchen.js' | relative_url }}"></script>
 <script>
 (function () {
   var C = window.Chowdown;
@@ -296,7 +324,7 @@ permalink: /grocery-list/
       delete data.items;
     }
     data.categories = data.categories || [];
-    if (data.week_of instanceof Date) data.week_of = data.week_of.toISOString().slice(0, 10);
+    ['week_of', 'for_week'].forEach(function (k) { if (data[k] instanceof Date) data[k] = data[k].toISOString().slice(0, 10); });
     return data;
   }
 
@@ -311,7 +339,7 @@ permalink: /grocery-list/
     return u.length === 1 ? u[0].text : item.name;
   }
 
-  function weekKey() { return 'grocery-checked:' + (list.week_of || 'current'); }
+  function weekKey() { return 'grocery-checked:' + (list.week_of || 'current') + (list.for_week ? ':' + list.for_week : ''); }
 
   function esc(s) { return C.escapeHtml(String(s == null ? '' : s)); }
 
@@ -362,6 +390,7 @@ permalink: /grocery-list/
         '<span class="progress-text" id="progress-text"></span>' +
         '<div class="progress-bar" aria-hidden="true"><div class="progress-fill" id="progress-fill"></div></div>' +
         '<div class="progress-actions">' +
+        '<button class="bauhaus-btn small" type="button" id="done-btn">Done shopping</button>' +
         '<button class="bauhaus-btn ghost small" type="button" id="copy-btn">Copy remaining</button>' +
         '<button class="bauhaus-btn ghost small" type="button" id="reset-btn">Uncheck all</button></div></div>' : '') + html;
     }
@@ -369,6 +398,8 @@ permalink: /grocery-list/
     boxes = Array.from(root.querySelectorAll('.grocery-list input[type="checkbox"]'));
     var saved = new Set(C.load(weekKey(), []));
     boxes.forEach(function (cb) { cb.checked = saved.has(itemText(cb).toLowerCase()); });
+    var weekLabel = document.getElementById('week-label'), week = C.parseDate(list.for_week || list.week_of);
+    if (weekLabel && week) weekLabel.textContent = 'Week of ' + week.toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
     clearBtn.hidden = !root.querySelector('.grocery-list li');
     update();
   }
@@ -388,6 +419,7 @@ permalink: /grocery-list/
     });
     var progress = document.getElementById('progress');
     if (!progress) return;
+    document.getElementById('done-btn').hidden = !done;
     var total = boxes.length;
     document.getElementById('progress-text').textContent =
       done === total ? 'All ' + total + ' in the cart ✓' : done + ' of ' + total + ' in cart';
@@ -481,7 +513,9 @@ permalink: /grocery-list/
       return;
     }
 
-    if (e.target.id === 'reset-btn') {
+    if (e.target.id === 'done-btn') {
+      openShop();
+    } else if (e.target.id === 'reset-btn') {
       boxes.forEach(function (cb) { cb.checked = false; });
       update();
       persist();
@@ -506,6 +540,92 @@ permalink: /grocery-list/
       } catch (err) {
         C.toast('Could not copy to clipboard', 'err');
       }
+    }
+  });
+
+  /* ---- Done shopping: checked items leave the list and go in the pantry, in one commit ---- */
+  var PANTRY_PATH = '_data/pantry.yml';
+  var shopDialog = document.getElementById('shop-dialog');
+  var shopStatus = document.getElementById('shop-status');
+  var staples = {{ site.data.pantry.staples | jsonify }} || [];
+  var bought = [];        // [{cat, item, name}]
+
+  function nameOf(item) {
+    // "2 tbsp chopped cilantro" is one use of it; the pantry wants "cilantro"
+    var raw = typeof item === 'string' ? item : item.name;
+    var f = Kitchen.fresh(raw);
+    return f && PantryMatch.normalize(raw).split(' ').length > 3 ? f.name : raw;
+  }
+
+  function openShop() {
+    bought = boxes.filter(function (cb) { return cb.checked; }).map(function (cb) {
+      var li = cb.closest('li'), cat = list.categories[+li.dataset.cat], item = cat.items[+li.dataset.idx];
+      return { cat: cat.name, item: item, name: nameOf(item) };
+    });
+    document.getElementById('shop-items').innerHTML = bought.map(function (b, i) {
+      var key = PantryMatch.matchKey(b.name);
+      var staple = staples.some(function (s) { return PantryMatch.matchKey(s) === key; });
+      var food = Kitchen.isFood(b.name), f = Kitchen.fresh(b.name);
+      return '<li><label><input type="checkbox" data-i="' + i + '"' + (staple || !food ? '' : ' checked') + '>' + esc(b.name) +
+        '<small>' + (staple ? 'always stocked' : !food ? 'not food' : f ? 'keeps ~' + f.days + ' days' : '') + '</small></label></li>';
+    }).join('');
+    shopStatus.textContent = '';
+    shopDialog.showModal();
+  }
+
+  document.getElementById('shop-cancel').addEventListener('click', function () { shopDialog.close(); });
+
+  document.getElementById('shop-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var btn = document.getElementById('shop-save');
+    var keep = Array.from(shopDialog.querySelectorAll('input:checked')).map(function (cb) { return bought[+cb.dataset.i]; });
+    btn.disabled = true;
+    shopStatus.className = 'action-status';
+    shopStatus.textContent = 'Putting things away…';
+    try {
+      var saved = null;
+      await C.edits.commitFiles(C, {
+        paths: [LIST_PATH, PANTRY_PATH],
+        message: 'Done shopping: ' + bought.length + ' item' + (bought.length === 1 ? '' : 's'),
+        change: function (texts) {
+          var data = normalize(jsyaml.load(texts[LIST_PATH] || ''));
+          bought.forEach(function (b) {
+            data.categories.forEach(function (c) {
+              if (c.name !== b.cat || !c.items) return;
+              var at = c.items.findIndex(function (x) { return sameItem(x, b.item); });
+              if (at !== -1) c.items.splice(at, 1);
+            });
+          });
+          dropEmpty(data);
+          saved = data;
+
+          var pantry = jsyaml.load(texts[PANTRY_PATH] || '') || {};
+          pantry.staples = pantry.staples || [];
+          pantry.on_hand = (pantry.on_hand || []).filter(function (e) {        // a fresh one replaces what was there
+            return !keep.some(function (b) { return b.name.toLowerCase() === String(e.item || '').toLowerCase(); });
+          });
+          keep.forEach(function (b) {
+            var entry = { item: b.name, source: 'grocery', added: C.isoDate(new Date()) }, f = Kitchen.fresh(b.name);
+            if (f) entry.keeps = f.days;
+            pantry.on_hand.push(entry);
+          });
+          pantry.on_hand.forEach(function (e) { if (e.added instanceof Date) e.added = e.added.toISOString().slice(0, 10); });
+          var out = {};
+          out[LIST_PATH] = jsyaml.dump(data, { lineWidth: -1, noRefs: true });
+          out[PANTRY_PATH] = jsyaml.dump(pantry, { lineWidth: -1, noRefs: true });
+          return out;
+        }
+      });
+      C.save(weekKey(), []);
+      list = saved;
+      render();
+      shopDialog.close();
+      C.toast('✓ ' + (keep.length ? keep.length + ' in the <a href="' + C.BASE + '/pantry/">pantry</a>' : 'List updated'), 'ok', 6000);
+    } catch (err) {
+      shopStatus.className = 'action-status err';
+      shopStatus.innerHTML = '✗ ' + err.message;
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -584,13 +704,16 @@ permalink: /grocery-list/
   });
 
   /* ---- Rebuild from the meal plan ---- */
-  document.getElementById('rebuild-btn').addEventListener('click', async function () {
-    var btn = this;
+  var PLAN = {{ site.data.meal_plan | jsonify }} || {};
+  var thisWeek = C.isoDate(C.mondayOf(new Date()));
+  var nextWeek = C.isoDate(C.addDays(C.mondayOf(new Date()), 7));
+
+  async function rebuild(btn, weekOf) {
     btn.disabled = true;
     statusEl.className = 'action-status';
     statusEl.textContent = 'Rebuilding…';
     try {
-      await C.triggerWorkflow('grocery-rebuild.yml', {});
+      await C.triggerWorkflow('grocery-rebuild.yml', { week_of: weekOf });
       statusEl.className = 'action-status ok';
       statusEl.textContent = '✓ Queued — the list updates in about a minute. Reload to see it.';
     } catch (err) {
@@ -599,6 +722,19 @@ permalink: /grocery-list/
     } finally {
       btn.disabled = false;
     }
+  }
+
+  document.getElementById('rebuild-btn').addEventListener('click', function () {
+    // With nothing planned this week, the workflow falls back to the last plan saved
+    rebuild(this, C.planFor(PLAN, thisWeek) ? thisWeek : '');
+  });
+  var nextBtn = document.getElementById('rebuild-next-btn');
+  nextBtn.hidden = !C.planFor(PLAN, nextWeek);
+  nextBtn.addEventListener('click', function () {
+    var left = boxes.filter(function (cb) { return !cb.checked; }).length;
+    if (left && list.for_week !== nextWeek &&
+        !window.confirm('Replace this list with next week’s? ' + left + ' item' + (left === 1 ? ' isn’t' : 's aren’t') + ' checked off yet. Anything you added yourself stays.')) return;
+    rebuild(this, nextWeek);
   });
 
   render();

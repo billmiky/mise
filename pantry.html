@@ -420,6 +420,8 @@ permalink: /pantry/
   @media (max-width: 560px) {
     .page-header-row { flex-direction: column; align-items: flex-start; }
     .receipt-box { padding: 18px; }
+    .tabs { overflow-x: auto; }
+    .tab-btn { padding-left: 12px; padding-right: 12px; }
   }
 
   /* ---- On-hand category groups ---- */
@@ -444,6 +446,24 @@ permalink: /pantry/
   .category-label.cat-frozen  { background: #457b9d; }
   .category-label.cat-staples { background: #666; }
   .category-label.cat-other   { background: #aaa; color: #000; }
+
+  /* ---- Cook around this ---- */
+  .ask { max-width: 760px; margin: 0 0 24px; padding: 18px; border: var(--border-heavy); background: var(--card); box-shadow: 6px 6px 0 0 var(--teal); }
+  .ask label { display: block; font-size: 1.05rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 10px; }
+  .ask-row { display: flex; gap: 8px; }
+  .ask-row input { flex: 1; min-width: 0; font-size: 1rem; padding: 11px 12px; border: var(--border); border-radius: 0; background: var(--paper); color: var(--ink); }
+  .ask-btn { font-size: 0.8rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; padding: 0 18px; background: var(--ink); color: #fff; border: var(--border); cursor: pointer; white-space: nowrap; }
+  .ask-btn:hover { background: var(--red); border-color: var(--red); }
+  .ask-hint { margin: 10px 0 0; font-size: 0.82rem; color: var(--muted); }
+  .ask-heard { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 16px; font-size: 0.9rem; font-weight: 600; }
+  .ask-clear { background: none; border: 0; border-bottom: 2px solid var(--red); padding: 0; font-size: 0.8rem; font-weight: 800; cursor: pointer; color: var(--ink); }
+  @media (max-width: 560px) { .ask-row { flex-direction: column; } .ask-btn { padding: 12px; } }
+
+  .soon { max-width: 760px; margin: 0 0 24px; padding: 14px 16px; border-left: 8px solid var(--yellow); background: var(--card); }
+  .soon h2 { margin: 0 0 6px; font-size: 0.8rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.1em; }
+  .soon .chip small { font-weight: 500; opacity: 0.75; margin-left: 5px; }
+  .soon .chip.past { border-color: var(--hard); color: var(--hard); }
+  .soon-find { margin-top: 12px; }
 
   /* ---- What can I make ---- */
   .cook-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
@@ -487,7 +507,7 @@ permalink: /pantry/
       <div>
         <h1 class="section-header">Pantry</h1>
         <p class="page-sub">
-          Staples you always have &amp; items on hand from recent receipts
+          Staples you always have &amp; what you have on hand from shopping and receipts
         </p>
       </div>
     </div>
@@ -497,16 +517,25 @@ permalink: /pantry/
       <button class="tab-btn active" onclick="switchTab('cook', this)">What Can I Make</button>
       <button class="tab-btn" onclick="switchTab('staples', this)">Staples</button>
       <button class="tab-btn" onclick="switchTab('on-hand', this)">On Hand
-        {% if pantry.on_hand and pantry.on_hand.size > 0 %}
-          <span style="background:#E63946;color:#fff;font-size:0.6rem;padding:1px 6px;margin-left:6px;border-radius:99px;">{{ pantry.on_hand | size }}</span>
-        {% endif %}
+        <span id="on-hand-count" style="background:#E63946;color:#fff;font-size:0.6rem;padding:1px 6px;margin-left:6px;border-radius:99px;"{% unless pantry.on_hand and pantry.on_hand.size > 0 %} hidden{% endunless %}>{{ pantry.on_hand | size }}</span>
       </button>
       <button class="tab-btn" onclick="switchTab('import', this)">Import Receipt</button>
     </div>
 
     <!-- ========== WHAT CAN I MAKE TAB ========== -->
     <div id="tab-cook" class="tab-panel active">
-      <script type="application/json" id="recipes-data">[{% for r in site.recipes %}{"title":{{ r.title | jsonify }},"url":{{ r.url | relative_url | jsonify }},"rating":{{ r.rating | default: 0 | jsonify }},"ingredients":{{ r.ingredients | default: empty | jsonify }}}{% unless forloop.last %},{% endunless %}{% endfor %}]</script>
+      <form class="ask" id="ask-form" role="search">
+        <label for="ask-input">Cook around this</label>
+        <div class="ask-row">
+          <input type="text" id="ask-input" placeholder="half a cabbage, tired carrots, 30 minutes" enterkeyhint="search" autocomplete="off">
+          <button class="ask-btn" type="submit">Find recipes</button>
+        </div>
+        <p class="ask-hint">Add a time, <em>vegetarian</em>, or <em>no shrimp</em> to narrow it down.</p>
+      </form>
+      <div id="use-soon"></div>
+      <div id="ask-results" hidden></div>
+      <div id="cook-browse">
+      <script type="application/json" id="recipes-data">[{% for r in site.recipes %}{"title":{{ r.title | jsonify }},"url":{{ r.url | relative_url | jsonify }},"rating":{{ r.rating | default: 0 | jsonify }},"tags":{{ r.tags | default: empty | jsonify }},"kid_friendly":"{{ r.kid_friendly }}","total_time":{{ r.total_time | jsonify }},"cook_time":{{ r.cook_time | jsonify }},"prep_time":{{ r.prep_time | jsonify }},"ingredients":{{ r.ingredients | default: empty | jsonify }}}{% unless forloop.last %},{% endunless %}{% endfor %}]</script>
       <p class="list-label" id="cook-summary"></p>
       <div class="cook-filters" id="cook-filters">
         <button class="cook-filter active" data-max="0">Ready now</button>
@@ -515,6 +544,7 @@ permalink: /pantry/
         <button class="cook-filter" data-max="99">Everything</button>
       </div>
       <div id="cook-results"></div>
+      </div>
       <div class="status-msg" id="cook-status" style="margin-top:12px;"></div>
     </div>
 
@@ -595,6 +625,7 @@ permalink: /pantry/
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
 <script src="{{ '/assets/js/pantry-match.js' | relative_url }}"></script>
+<script src="{{ '/assets/js/kitchen.js' | relative_url }}"></script>
 <script>
 var REPO = window.Chowdown.REPO;
 var BRANCH = 'main';
@@ -791,13 +822,13 @@ async function addOnHand() {
   status.innerHTML = 'Saving\u2026';
   status.className = 'status-msg';
 
-  var today = new Date().toISOString().slice(0, 10);
+  var added = today();
 
   try {
     await updatePantry(function (data) {
       var exists = data.on_hand.some(function (e) { return (e.item || '').toLowerCase() === item.toLowerCase(); });
       if (!exists) {
-        data.on_hand.push({ item: item, source: 'manual', added: today });
+        data.on_hand.push({ item: item, source: 'manual', added: added });
       }
     }, 'Pantry: add_on_hand ' + item);
 
@@ -806,7 +837,7 @@ async function addOnHand() {
     var existing = JSON.parse(dataEl.textContent || '[]') || [];
     var alreadyThere = existing.some(function (e) { return (e.item || '').toLowerCase() === item.toLowerCase(); });
     if (!alreadyThere) {
-      existing.push({ item: item, source: 'manual', added: today });
+      existing.push({ item: item, source: 'manual', added: added });
       dataEl.textContent = JSON.stringify(existing);
     }
     renderOnHand();
@@ -917,7 +948,7 @@ async function clearOnHand() {
   try {
     await updatePantry(function (data) { data.on_hand = []; }, 'Pantry: clear_on_hand');
     var contentEl = document.getElementById('on-hand-content');
-    if (contentEl) contentEl.innerHTML = '<div class="empty-state">Nothing on hand yet &mdash; import a receipt to add items.</div>';
+    if (contentEl) contentEl.innerHTML = '<div class="empty-state">Nothing on hand yet &mdash; press &ldquo;Done shopping&rdquo; on the grocery list, or import a receipt.</div>';
     var clearBtn = document.getElementById('clear-onhand-btn');
     if (clearBtn) clearBtn.style.display = 'none';
     status.innerHTML = '\u2713 Cleared \u2014 will persist after next page rebuild.';
@@ -940,6 +971,12 @@ function escapeHtml(str) {
 /* ---- Slugify helper (mirrors Jekyll's slugify) ---- */
 function slugify(str) {
   return String(str).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function today() { return Chowdown.isoDate(new Date()); }
+
+function keepsText(left) {
+  return left < 0 ? 'past its best?' : left === 0 ? 'use today' : left === 1 ? '1 day left' : left + ' days left';
 }
 
 /* ---- On-hand categorization ---- */
@@ -975,9 +1012,12 @@ function renderOnHand() {
   var staples = JSON.parse(staplesEl ? staplesEl.textContent : '[]') || [];
   var container = document.getElementById('on-hand-content');
   var clearBtn = document.getElementById('clear-onhand-btn');
+  var countBadge = document.getElementById('on-hand-count');
+  countBadge.textContent = items.length;
+  countBadge.hidden = !items.length;
 
   if (!items.length) {
-    container.innerHTML = '<div class="empty-state">Nothing on hand yet &mdash; import a receipt to add items.</div>';
+    container.innerHTML = '<div class="empty-state">Nothing on hand yet &mdash; press &ldquo;Done shopping&rdquo; on the grocery list, or import a receipt.</div>';
     if (clearBtn) clearBtn.style.display = 'none';
     return;
   }
@@ -1042,6 +1082,8 @@ function renderOnHand() {
         badge.classList.add('badge-fd'); badge.textContent = 'FreshDirect';
       } else if (entry.source === 'wholefoods') {
         badge.classList.add('badge-wf'); badge.textContent = 'Whole Foods';
+      } else if (entry.source === 'grocery') {
+        badge.classList.add('badge-manual'); badge.textContent = 'Shopping list';
       } else {
         badge.classList.add('badge-manual'); badge.textContent = 'Manual';
       }
@@ -1050,7 +1092,9 @@ function renderOnHand() {
       if (entry.added) {
         var metaSpan = document.createElement('span');
         metaSpan.className = 'item-meta';
-        metaSpan.textContent = entry.added;
+        var left = Kitchen.daysLeft(entry, today());
+        metaSpan.textContent = left === null || left > 7 ? entry.added : keepsText(left);
+        metaSpan.title = 'Added ' + entry.added;
         itemRight.appendChild(metaSpan);
       }
 
@@ -1124,20 +1168,24 @@ function renderCook() {
   }
   if (cookMax === 99) shown = shown.slice(0, 40);
 
-  shown.forEach(function (s) {
+  shown.forEach(function (s) { container.appendChild(cookCard(s)); });
+}
+
+// s: { recipe, have, missing, total, pct, usesOnHand: [{label}], score (optional text for the corner) }
+function cookCard(s) {
     var card = document.createElement('div');
     card.className = 'cook-card';
     var pct = Math.round(s.pct * 100);
     var ok = !s.missing.length;
     card.innerHTML =
       '<div class="cook-card-head"><a class="cook-title" href="' + escapeHtml(s.recipe.url) + '">' + escapeHtml(s.recipe.title) + '</a>' +
-      '<span class="cook-score' + (ok ? ' ready' : '') + '">' + (ok ? 'Ready to cook' : s.have.length + ' of ' + s.total + ' ingredients') + '</span></div>' +
-      '<div class="cook-bar"><span style="width:' + pct + '%"></span></div>';
+      '<span class="cook-score' + (ok ? ' ready' : '') + '">' + (s.score ? escapeHtml(s.score) : ok ? 'Ready to cook' : s.have.length + ' of ' + s.total + ' ingredients') + '</span></div>' +
+      (s.score ? '' : '<div class="cook-bar"><span style="width:' + pct + '%"></span></div>');
 
     if (s.usesOnHand.length) {
       var up = document.createElement('p');
       up.className = 'cook-row';
-      up.innerHTML = '<strong>Uses what you have</strong>' + s.usesOnHand.map(function (p) { return '<span class="chip useup">' + escapeHtml(p.label) + '</span>'; }).join('');
+      up.innerHTML = '<strong>' + (s.score ? 'Uses' : 'Uses what you have') + '</strong>' + s.usesOnHand.map(function (p) { return '<span class="chip useup">' + escapeHtml(p.label) + '</span>'; }).join('');
       card.appendChild(up);
     }
     if (s.missing.length) {
@@ -1161,8 +1209,73 @@ function renderCook() {
       all.onclick = function () { addMissing(s.missing, Array.prototype.slice.call(miss.querySelectorAll('.chip.missing')), all); };
       card.appendChild(all);
     }
-    container.appendChild(card);
+    return card;
+}
+
+/* ---- Cook around this ---- */
+function pantryFile() {
+  return {
+    on_hand: JSON.parse(document.getElementById('on-hand-data').textContent || '[]') || [],
+    staples: JSON.parse(document.getElementById('staples-data').textContent || '[]') || [],
+  };
+}
+
+function runAsk(text) {
+  var out = document.getElementById('ask-results');
+  var browse = document.getElementById('cook-browse');
+  var ask = Kitchen.parseAsk(text);
+  var empty = !ask.items.length && !ask.without.length && !ask.maxMinutes && !ask.tags.length && !ask.kid;
+  browse.hidden = !empty;
+  out.hidden = empty && !text.trim();
+  out.innerHTML = '';
+  if (out.hidden) return;
+  if (empty) { out.innerHTML = '<p class="ask-heard">Name something you have, like &ldquo;spinach, feta, 30 minutes&rdquo;.</p>'; return; }
+
+  var found = Kitchen.rankFor(JSON.parse(document.getElementById('recipes-data').textContent || '[]'), ask, pantryFile());
+  var names = function (list) { return list.map(function (i) { return escapeHtml(i.label); }).join(', '); };
+  var said = [];
+  if (ask.items.length) said.push(names(ask.items));
+  if (ask.without.length) said.push('without ' + names(ask.without));
+  if (ask.maxMinutes) said.push(Chowdown.formatMinutes(ask.maxMinutes) + ' or less');
+  ask.tags.forEach(function (t) { said.push(escapeHtml(t)); });
+  if (ask.kid) said.push('kid-friendly');
+
+  // Show how the sentence was read, so a wrong guess (or a missed "no ...") is easy to spot
+  var heard = document.createElement('p');
+  heard.className = 'ask-heard';
+  heard.innerHTML = '<span>' + (found.length || 'No') + ' recipe' + (found.length === 1 ? '' : 's') + ' for ' + said.join(' \u00b7 ') + '</span>' +
+    '<button type="button" class="ask-clear">Clear</button>';
+  heard.querySelector('button').onclick = function () { document.getElementById('ask-input').value = ''; runAsk(''); };
+  out.appendChild(heard);
+  if (!found.length) {
+    out.insertAdjacentHTML('beforeend', '<div class="empty-state">Try fewer ingredients or a longer time.</div>');
+    return;
+  }
+  found.slice(0, 20).forEach(function (f) {
+    out.appendChild(cookCard({
+      recipe: f.recipe, have: [], missing: f.need, total: 0, pct: 0,
+      usesOnHand: f.hits.map(function (h) { return { label: h }; }),
+      score: f.minutes ? Chowdown.formatMinutes(f.minutes) : ask.maxMinutes ? 'No time listed' : ' ',
+    }));
   });
+}
+
+function renderSoon() {
+  var el = document.getElementById('use-soon');
+  var soon = Kitchen.useSoon(pantryFile().on_hand, today());
+  el.innerHTML = '';
+  if (!soon.length) return;
+  var good = soon.filter(function (x) { return x.left >= 0; });
+  el.innerHTML = '<div class="soon"><h2>Use these soon</h2>' + soon.map(function (x) {
+    return '<span class="chip' + (x.left < 0 ? ' past' : '') + '">' + escapeHtml(x.item) + '<small>' + keepsText(x.left) + '</small></span>';
+  }).join('') + (good.length ? '<br><button type="button" class="cook-add-all soon-find">Find recipes that use them</button>' : '') +
+    '<p class="ask-hint">Rough guesses from when you bought them. Trust your nose over this list.</p></div>';
+  var find = el.querySelector('.soon-find');
+  if (find) find.onclick = function () {
+    var text = good.map(function (x) { return x.fresh ? x.fresh.name : x.item; }).join(', ');
+    document.getElementById('ask-input').value = text;
+    runAsk(text);
+  };
 }
 
 async function addMissing(names, chips, trigger) {
@@ -1182,8 +1295,33 @@ async function addMissing(names, chips, trigger) {
   }
 }
 
+async function updatePantryView() {
+  var latest = jsyaml.load((await Chowdown.getFile('_data/pantry.yml')).text) || {};
+  // js-yaml reads a bare 2026-12-24 as a UTC date
+  (latest.on_hand || []).forEach(function (e) { if (e.added instanceof Date) e.added = e.added.toISOString().slice(0, 10); });
+  document.getElementById('on-hand-data').textContent = JSON.stringify(latest.on_hand || []);
+  document.getElementById('staples-data').textContent = JSON.stringify(latest.staples || []);
+  renderOnHand();
+  renderCook();
+  renderSoon();
+  if (!document.getElementById('ask-results').hidden) runAsk(document.getElementById('ask-input').value);
+}
+
 document.addEventListener('DOMContentLoaded', function () {
   renderCook();
+  renderSoon();
+
+  // Other pages link here with ?have=...
+  var input = document.getElementById('ask-input');
+  input.value = new URLSearchParams(location.search).get('have') || '';
+  if (input.value) runAsk(input.value);
+  document.getElementById('ask-form').addEventListener('submit', function (ev) { ev.preventDefault(); runAsk(input.value); });
+
+  // The site takes a minute to rebuild after shopping or cooking, so use the latest pantry when we can
+  if (getPAT()) {
+    updatePantryView().catch(function () { /* keep the built copy */ });
+  }
+
   document.getElementById('cook-filters').addEventListener('click', function (ev) {
     var btn = ev.target.closest('.cook-filter');
     if (!btn) return;
