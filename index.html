@@ -6,10 +6,17 @@ permalink: /
 
 {% assign plan = site.data.meal_plan %}
 {% assign days = "monday,tuesday,wednesday,thursday,friday,saturday,sunday" | split: "," %}
-{% assign week_start = plan.week_of | date: '%s' | plus: 43200 %}
 
 <style>
   .tonight-wrap { max-width: 1180px; }
+
+  .tonight-foot { margin: 40px 0 0; }
+  .tonight-foot a { font-size: 0.85rem; font-weight: 800; text-decoration: none; border-bottom: 2px solid var(--red); }
+
+  .tonight-ask { margin-top: 26px; max-width: 440px; }
+  .tonight-ask label { display: block; margin-bottom: 8px; font-size: 0.9rem; font-weight: 700; }
+  .tonight-ask span { display: flex; gap: 8px; }
+  .tonight-ask input { flex: 1; min-width: 0; font-size: 1rem; padding: 8px 12px; border: var(--border); border-radius: 0; background: var(--card); color: var(--ink); }
 
   /* ---- Eyebrow ---- */
   .tonight-eyebrow {
@@ -286,22 +293,26 @@ permalink: /
       </div>
 
       {% comment %}Every day of the saved week is rendered; the script below reveals the one that matches today.{% endcomment %}
+      {% comment %}This week's plan and next week's are both built in, so the page is right on Monday morning
+      without a rebuild. The script shows the block whose week it is.{% endcomment %}
+      {% for w in (0..1) %}
+      {% if w == 0 %}{% assign block = plan %}{% else %}{% assign block = plan.next %}{% endif %}
+      {% if block.week_of %}
+      {% assign week_start = block.week_of | date: '%s' | plus: 43200 %}
       {% for day in days %}
-        {% assign day_slug = plan[day] %}
+        {% assign day_slug = block[day] %}
         {% assign offset = forloop.index0 | times: 86400 %}
         {% assign day_date = week_start | plus: offset | date: '%b %-d' %}
         {% assign matched_recipe = nil %}
         {% if day_slug and day_slug != "" %}
-          {% for r in site.recipes %}
-            {% assign r_slug = r.path | remove: "_recipes/" | remove: ".md" %}
-            {% if r_slug == day_slug %}{% assign matched_recipe = r %}{% endif %}
-          {% endfor %}
+          {% assign file = "_recipes/" | append: day_slug | append: ".md" %}
+          {% assign matched_recipe = site.recipes | where: "path", file | first %}
         {% endif %}
 
         {% if matched_recipe %}
         {% assign _t = matched_recipe.total_time | default: matched_recipe.cook_time %}
         {% assign _r = matched_recipe.rating | plus: 0 %}
-        <article class="tonight-hero" data-day="{{ day }}" hidden>
+        <article class="tonight-hero" data-week="{{ block.week_of }}" data-day="{{ day }}" hidden>
           <a class="hero-photo" href="{{ matched_recipe.url | relative_url }}" tabindex="-1" aria-hidden="true">
             {% if matched_recipe.image %}<img src="{{ '/images/' | append: matched_recipe.image | relative_url }}" alt="" decoding="async">{% endif %}
             <span class="shape circle"></span><span class="shape square"></span>
@@ -331,18 +342,28 @@ permalink: /
           </div>
         </article>
         {% else %}
-        <section class="tonight-empty" data-day="{{ day }}" hidden>
+        <section class="tonight-empty" data-week="{{ block.week_of }}" data-day="{{ day }}" hidden>
           <h2>{% if day_slug and day_slug != "" %}Unknown recipe{% else %}Rest night{% endif %}</h2>
           <p>{% if day_slug and day_slug != "" %}<code>{{ day_slug }}</code> isn't in the recipe collection.{% else %}Nothing is planned for tonight. Takeout, leftovers, or pick something good.{% endif %}</p>
           <a class="bauhaus-btn" href="{{ '/recipes/' | relative_url }}">Browse recipes</a>
+          <form class="tonight-ask" action="{{ '/pantry/' | relative_url }}">
+            <label for="have-{{ w }}-{{ day }}">Or cook around what you have</label>
+            <span><input type="text" id="have-{{ w }}-{{ day }}" name="have" placeholder="half a cabbage, 30 minutes" enterkeyhint="search" autocomplete="off" required><button class="bauhaus-btn small" type="submit">Find</button></span>
+          </form>
         </section>
         {% endif %}
+      {% endfor %}
+      {% endif %}
       {% endfor %}
 
       <section class="tonight-empty" id="no-plan" hidden>
         <h2>No plan this week</h2>
-        <p>The saved meal plan is from a previous week. Plan a few dinners and they'll show up here.</p>
+        <p>Nothing is planned for this week yet. Pick a few dinners and they'll show up here.</p>
         <a class="bauhaus-btn" href="{{ '/meal-plan/' | relative_url }}">Plan the week</a>
+        <form class="tonight-ask" action="{{ '/pantry/' | relative_url }}">
+          <label for="have-none">Or cook around what you have</label>
+          <span><input type="text" id="have-none" name="have" placeholder="half a cabbage, 30 minutes" enterkeyhint="search" autocomplete="off" required><button class="bauhaus-btn small" type="submit">Find</button></span>
+        </form>
       </section>
 
       {% comment %}Upcoming days: same data, revealed for the days after today.{% endcomment %}
@@ -352,32 +373,38 @@ permalink: /
           <a href="{{ '/meal-plan/' | relative_url }}">Full week →</a>
         </div>
         <div class="coming-grid">
+          {% for w in (0..1) %}
+          {% if w == 0 %}{% assign block = plan %}{% else %}{% assign block = plan.next %}{% endif %}
+          {% if block.week_of %}
+          {% assign week_start = block.week_of | date: '%s' | plus: 43200 %}
           {% for day in days %}
-            {% assign day_slug = plan[day] %}
+            {% assign day_slug = block[day] %}
             {% assign offset = forloop.index0 | times: 86400 %}
             {% assign day_date = week_start | plus: offset | date: '%b %-d' %}
             {% assign matched_recipe = nil %}
             {% if day_slug and day_slug != "" %}
-              {% for r in site.recipes %}
-                {% assign r_slug = r.path | remove: "_recipes/" | remove: ".md" %}
-                {% if r_slug == day_slug %}{% assign matched_recipe = r %}{% endif %}
-              {% endfor %}
+              {% assign file = "_recipes/" | append: day_slug | append: ".md" %}
+              {% assign matched_recipe = site.recipes | where: "path", file | first %}
             {% endif %}
             {% if matched_recipe %}
-            <a class="coming-card" data-day="{{ day }}" data-idx="{{ forloop.index0 }}" href="{{ matched_recipe.url | relative_url }}" hidden>
+            <a class="coming-card" data-week="{{ block.week_of }}" data-day="{{ day }}" data-idx="{{ forloop.index0 }}" href="{{ matched_recipe.url | relative_url }}" hidden>
               <div class="coming-day">{{ day | slice: 0, 3 }}<span>{{ day_date }}</span></div>
               {% if matched_recipe.image %}<img src="{{ '/images/' | append: matched_recipe.image | relative_url }}" alt="" loading="lazy" decoding="async">{% endif %}
               <p class="coming-title">{{ matched_recipe.title }}</p>
             </a>
             {% else %}
-            <div class="coming-card rest" data-day="{{ day }}" data-idx="{{ forloop.index0 }}" hidden>
+            <div class="coming-card rest" data-week="{{ block.week_of }}" data-day="{{ day }}" data-idx="{{ forloop.index0 }}" hidden>
               <div class="coming-day">{{ day | slice: 0, 3 }}<span>{{ day_date }}</span></div>
               <p class="coming-title">Rest night</p>
             </div>
             {% endif %}
           {% endfor %}
+          {% endif %}
+          {% endfor %}
         </div>
       </section>
+
+      <p class="tonight-foot"><a href="{{ '/journal/' | relative_url }}">Cooking journal →</a></p>
 
     </div>
   </main>
@@ -387,11 +414,11 @@ permalink: /
 (function () {
   var C = window.Chowdown;
   var DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-  var PLAN_WEEK = {{ plan.week_of | jsonify }};
 
   var now = new Date();
   var todayIdx = (now.getDay() + 6) % 7;
-  var planIsCurrent = PLAN_WEEK && String(PLAN_WEEK).slice(0, 10) === C.isoDate(C.mondayOf(now));
+  var week = '[data-week="' + C.isoDate(C.mondayOf(now)) + '"]';
+  var planIsCurrent = !!document.querySelector(week);
 
   document.getElementById('today-label').textContent =
     now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -401,10 +428,10 @@ permalink: /
     return;
   }
 
-  var today = document.querySelector('[data-day="' + DAYS[todayIdx] + '"]:not(.coming-card)');
+  var today = document.querySelector(week + '[data-day="' + DAYS[todayIdx] + '"]:not(.coming-card)');
   if (today) today.hidden = false;
 
-  var upcoming = document.querySelectorAll('.coming-card');
+  var upcoming = document.querySelectorAll('.coming-card' + week);
   var shown = 0;
   upcoming.forEach(function (card) {
     if (+card.dataset.idx > todayIdx) { card.hidden = false; shown++; }

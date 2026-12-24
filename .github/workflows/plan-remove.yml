@@ -6,6 +6,9 @@ on:
       day:
         description: "Day to clear (monday–sunday)"
         required: true
+      week_of:
+        description: "Monday of the week to change (e.g. 2026-12-28). Leave blank for the week at the top of the plan."
+        required: false
 
 jobs:
   plan-remove:
@@ -27,30 +30,11 @@ jobs:
       # top of the latest main and retry, so a concurrent push can't drop it.
       - name: Clear day from meal plan and push
         run: |
-          cat > "$RUNNER_TEMP/apply.py" <<'EOF'
-          import yaml, os
-          from pathlib import Path
-
-          day = os.environ["DAY"].strip().lower()
-          valid = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"]
-          if day not in valid:
-              print(f"ERROR: invalid day '{day}'")
-              raise SystemExit(1)
-
-          plan_path = Path("_data/meal_plan.yml")
-          plan = {}
-          if plan_path.exists():
-              plan = yaml.safe_load(plan_path.read_text()) or {}
-
-          plan[day] = ""
-          plan_path.write_text(yaml.dump(plan, default_flow_style=False, sort_keys=False), encoding="utf-8")
-          print(f"Cleared {day} from meal plan")
-          EOF
-
+          set -e
           for attempt in 1 2 3 4 5 6; do
             git fetch origin main
             git reset --hard origin/main
-            python "$RUNNER_TEMP/apply.py"
+            python tools/plan.py remove
             git add _data/meal_plan.yml
             if git diff --cached --quiet; then
               echo "No changes to commit"
@@ -67,3 +51,5 @@ jobs:
           exit 1
         env:
           DAY: ${{ inputs.day }}
+          WEEK_OF: ${{ inputs.week_of }}
+          TZ: America/New_York

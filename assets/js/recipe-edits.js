@@ -104,6 +104,24 @@
 
   var KEY_LINE = /^([A-Za-z_][\w-]*):(?:\s|$)/;
 
+  // Split the front matter into top-level key blocks (a key line plus its indented / "- " lines)
+  function splitFrontMatter(text) {
+    var m = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
+    if (!m) throw new Error('could not parse front matter');
+    var blocks = [];
+    m[1].split('\n').forEach(function (line) {
+      var k = KEY_LINE.exec(line);
+      if (k || !blocks.length) blocks.push({ key: k ? k[1] : null, lines: [line] });
+      else blocks[blocks.length - 1].lines.push(line);
+    });
+    return { blocks: blocks, frontMatter: m[1] };
+  }
+
+  function joinFrontMatter(text, parts) {
+    var fm = [].concat.apply([], parts.blocks.map(function (b) { return b.lines; })).join('\n');
+    return text.slice(0, 4) + fm + text.slice(4 + parts.frontMatter.length);
+  }
+
   /* Apply {field: value} changes to the text of a recipe file.
      Returns {text, changed}. Throws Error with a readable message if invalid. */
   function applyChanges(text, changes) {
@@ -111,16 +129,8 @@
     var unknown = Object.keys(changes).filter(function (k) { return !FIELDS[k]; });
     if (unknown.length) throw new Error("can't edit field(s) " + unknown.join(', '));
 
-    var m = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
-    if (!m) throw new Error('could not parse front matter');
-
-    // Split the front matter into top-level key blocks (a key line plus its indented / "- " lines)
-    var blocks = [];
-    m[1].split('\n').forEach(function (line) {
-      var k = KEY_LINE.exec(line);
-      if (k || !blocks.length) blocks.push({ key: k ? k[1] : null, lines: [line] });
-      else blocks[blocks.length - 1].lines.push(line);
-    });
+    var parts = splitFrontMatter(text);
+    var blocks = parts.blocks;
 
     Object.keys(changes).forEach(function (key) {
       var spec = FIELDS[key];
@@ -137,9 +147,8 @@
       }
     });
 
-    var fm = [].concat.apply([], blocks.map(function (b) { return b.lines; })).join('\n');
-    if (fm === m[1]) return { text: text, changed: false };
-    return { text: text.slice(0, 4) + fm + text.slice(4 + m[1].length), changed: true };
+    var out = joinFrontMatter(text, parts);
+    return { text: out, changed: out !== text };
   }
 
   /* ---- Queue (localStorage) ---- */
@@ -217,8 +226,8 @@
     return { BRANCH: BRANCH, api: api };
   }
 
-  /* Remove a deleted recipe slug from _data/meal_plan.yml if scheduled. */
-  var DAY_LINE = /^((?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)):\s*(.*?)\s*$/;
+  /* Remove a deleted recipe slug from _data/meal_plan.yml if scheduled (this week, or indented under `next:`). */
+  var DAY_LINE = /^(\s*(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)):\s*(.*?)\s*$/;
   function clearFromMealPlan(text, slug) {
     var changed = false;
     var out = String(text || '').split('\n').map(function (line) {
@@ -287,9 +296,68 @@
     throw new Error('Could not sync — main kept changing. Try again.');
   }
 
+  /* ---- Change several files in one commit ----
+     change(texts) gets {path: text, or null if the file doesn't exist} as they are on main right
+     now and returns {path: new text}. If main moves meanwhile it is called again on the new
+     copies, so it must work only from what it is given.
+     opts: { paths, change, message, blobs: [{path, base64}] (e.g. a photo), remove: [paths] } */
+  async function commitFiles(C, opts) {
+    var client = makeClient(C);
+    var BRANCH = client.BRANCH, api = client.api;
+    var blobs = [];
+    for (var b = 0; b < (opts.blobs || []).length; b++) {
+      var blob = await api('POST', '/git/blobs', { content: opts.blobs[b].base64, encoding: 'base64' });
+      blobs.push({ path: opts.blobs[b].path, mode: '100644', type: 'blob', sha: blob.sha });
+    }
+
+    for (var attempt = 0; attempt < 4; attempt++) {
+      var head = (await api('GET', '/git/ref/heads/' + BRANCH)).object.sha;
+      var texts = {};
+      for (var i = 0; i < opts.paths.length; i++) {
+        try {
+          texts[opts.paths[i]] = bytesToText((await api('GET', '/contents/' + encodePath(opts.paths[i]) + '?ref=' + head)).content);
+        } catch (e) {
+          if (e.status !== 404) throw e;
+          texts[opts.paths[i]] = null;
+        }
+      }
+      var next = opts.change(texts);
+      var files = Object.keys(next).filter(function (p) { return next[p] !== texts[p]; }).map(function (p) {
+        return { path: p, mode: '100644', type: 'blob', content: next[p] };
+      }).concat(blobs);
+      for (var d = 0; d < (opts.remove || []).length; d++) {
+        try {
+          await api('GET', '/contents/' + encodePath(opts.remove[d]) + '?ref=' + head);
+          files.push({ path: opts.remove[d], mode: '100644', type: 'blob', sha: null });
+        } catch (e) {
+          if (e.status !== 404) throw e;                 // already gone
+        }
+      }
+      if (!files.length) return { texts: next, committed: false };
+
+      var commit = await api('GET', '/git/commits/' + head);
+      var tree = await api('POST', '/git/trees', { base_tree: commit.tree.sha, tree: files });
+      var created = await api('POST', '/git/commits', { message: opts.message, tree: tree.sha, parents: [head] });
+      try {
+        await api('PATCH', '/git/refs/heads/' + BRANCH, { sha: created.sha });
+        return { texts: next, committed: true };
+      } catch (e) {
+        if ((e.status === 422 || e.status === 409) && attempt < 3) continue;
+        throw e;
+      }
+    }
+    throw new Error('Could not save — main kept changing. Try again.');
+  }
+
   /* ---- Delete: remove recipe (+ unique local image + meal plan ref) in one commit ---- */
   function isSafeRelative(name) {
     return typeof name === 'string' && !!name && !/^(?:https?:)?\//.test(name) && name.indexOf('..') === -1 && name.indexOf('\\') === -1;
+  }
+
+  function cookPhotos(text) {
+    var out = [], re = /^\s+photo: ['"]?(cooks\/[^'"\s]+)/gm, m;
+    while ((m = re.exec(text))) if (isSafeRelative(m[1])) out.push(m[1]);
+    return out;
   }
 
   async function deleteRecipe(C, slug, opts) {
@@ -302,8 +370,9 @@
     for (var attempt = 0; attempt < 4; attempt++) {
       var head = (await api('GET', '/git/ref/heads/' + BRANCH)).object.sha;
 
+      var recipeText;
       try {
-        await api('GET', '/contents/' + encodePath(recipePath) + '?ref=' + head);
+        recipeText = bytesToText((await api('GET', '/contents/' + encodePath(recipePath) + '?ref=' + head)).content);
       } catch (e) {
         if (e.status === 404) {
           discard(slug);
@@ -314,6 +383,17 @@
 
       var files = [{ path: recipePath, mode: '100644', type: 'blob', sha: null }];
       var deletedImage = false, clearedPlan = false;
+
+      // Photos from its cooking journal go too
+      var photos = cookPhotos(recipeText);
+      for (var c = 0; c < photos.length; c++) {
+        try {
+          await api('GET', '/contents/' + encodePath('images/' + photos[c]) + '?ref=' + head);
+          files.push({ path: 'images/' + photos[c], mode: '100644', type: 'blob', sha: null });
+        } catch (e) {
+          if (e.status !== 404) throw e;
+        }
+      }
 
       if (image) {
         var imgPath = 'images/' + image;
@@ -356,6 +436,10 @@
   var api = {
     FIELDS: FIELDS,
     applyChanges: applyChanges,
+    splitFrontMatter: splitFrontMatter,
+    joinFrontMatter: joinFrontMatter,
+    scalar: scalar,
+    commitFiles: commitFiles,
     clearFromMealPlan: clearFromMealPlan,
     pendingFor: pendingFor,
     pendingCount: pendingCount,

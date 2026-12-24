@@ -75,6 +75,19 @@ def check(path):
     if last_made is not None and not isinstance(last_made, (date, datetime)):
         errors.append("'last_made' must be a YYYY-MM-DD date or null")
 
+    cooks = fm.get("cooks")
+    if cooks is not None:
+        if not isinstance(cooks, list) or not all(isinstance(c, dict) for c in cooks):
+            errors.append("'cooks' must be a list of {date, rating, note, photo} entries")
+        else:
+            for c in cooks:
+                if not isinstance(c.get("date"), (date, datetime)):
+                    errors.append(f"a 'cooks' entry needs a YYYY-MM-DD date, got {c.get('date')!r}")
+                if c.get("rating") is not None and c["rating"] not in (1, 2, 3, 4, 5):
+                    errors.append(f"a 'cooks' rating must be 1-5, got {c['rating']!r}")
+                if c.get("photo") and not (ROOT / "images" / str(c["photo"])).is_file():
+                    warnings.append(f"cook photo 'images/{c['photo']}' not found")
+
     pin = fm.get("matrix")
     if pin is not None:
         ok = isinstance(pin, dict) and set(pin) == {"x", "y"} and all(

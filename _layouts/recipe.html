@@ -127,6 +127,11 @@ layout: default
       </div>
       {% endif %}
 
+      <aside class="last-note" id="last-note" hidden>
+        <span class="last-note-label" id="last-note-label"></span>
+        <p id="last-note-text"></p>
+      </aside>
+
       {% if page.ingredients or page.directions %}
       <div class="cook-toolbar">
         {% if page.directions %}
@@ -211,9 +216,19 @@ layout: default
         <span id="planner-msg" class="action-status" role="status"></span>
       </div>
       <div class="day-picker" id="day-picker" hidden>
-        <span class="day-picker-label">Pick a day this week</span>
-        <div class="day-picker-days" id="day-picker-days"></div>
+        <span class="day-picker-label">This week</span>
+        <div class="day-picker-days"></div>
+        <span class="day-picker-label">Next week</span>
+        <div class="day-picker-days"></div>
       </div>
+
+      <section class="recipe-section journal" id="journal" hidden>
+        <div class="section-head">
+          <h2>Cooking journal</h2>
+          <a class="journal-all" href="{{ '/journal/' | relative_url }}">Everything we've made →</a>
+        </div>
+        <ol class="journal-list" id="journal-list"></ol>
+      </section>
 
     </div>
   </div>
@@ -783,6 +798,30 @@ layout: default
 
   .planner-msg a, .action-status a { color: inherit; }
 
+  /* ---- Cooking journal ---- */
+  .last-note { margin: 24px 0 0; padding: 14px 18px; border-left: 8px solid var(--yellow); background: var(--paper); }
+  .last-note-label { font-size: 0.72rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+  .last-note p { margin: 4px 0 0; font-size: 1.05rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+
+  .journal { margin-top: 48px; }
+  .journal-all { font-size: 0.8rem; font-weight: 800; color: var(--ink); text-decoration: none; border-bottom: 2px solid var(--red); }
+  .journal-list { list-style: none; margin: 0; padding: 0; }
+  .journal-list li { display: flex; gap: 14px; align-items: flex-start; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .journal-list img { width: 96px; height: 96px; object-fit: cover; border: var(--border); flex-shrink: 0; }
+  .journal-body { flex: 1; min-width: 0; }
+  .journal-date { font-weight: 800; margin-right: 10px; }
+  .journal-body p { margin: 4px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+  .journal-x { width: 34px; height: 34px; background: none; border: 2px solid transparent; color: var(--muted); font-weight: 900; cursor: pointer; flex-shrink: 0; }
+  .journal-x:hover { border-color: currentColor; color: var(--hard); }
+
+  .made-stars { display: inline-flex; gap: 2px; }
+  .made-stars button { background: none; border: 0; padding: 2px 4px; font-size: 1.9rem; line-height: 1; color: #d6d1c7; cursor: pointer; }
+  .made-stars button.on { color: var(--yellow); }
+  .editor input[type="date"] { width: 100%; font: inherit; padding: 9px 12px; background: var(--paper); color: var(--ink); border: var(--border); border-radius: 0; }
+  .made-photo { display: flex; align-items: center; gap: 14px; }
+  .made-photo img { width: 72px; height: 72px; object-fit: cover; border: var(--border); }
+  #made-note { min-height: 84px; }
+
   .day-picker {
     margin-top: 16px;
     padding: 16px;
@@ -799,6 +838,8 @@ layout: default
     color: var(--muted);
     margin-bottom: 10px;
   }
+
+  .day-picker-days + .day-picker-label { margin-top: 16px; }
 
   .day-picker-days {
     display: grid;
@@ -834,6 +875,49 @@ layout: default
   }
 </style>
 
+<dialog class="editor" id="made-dialog" aria-labelledby="made-title">
+  <form class="editor-form" id="made-form" novalidate>
+    <header class="editor-head">
+      <h2 id="made-title">We made this</h2>
+      <button type="button" class="editor-x" id="made-close" aria-label="Close">✕</button>
+    </header>
+    <div class="editor-body">
+      <div class="ef-row">
+        <label class="ef"><span class="ef-label">When</span><input type="date" id="made-date"></label>
+        <div class="ef"><span class="ef-label" id="made-stars-label">How was it?</span>
+          <span class="made-stars" id="made-stars" role="group" aria-labelledby="made-stars-label">
+            {% for i in (1..5) %}<button type="button" data-val="{{ i }}" aria-label="{{ i }} star{% if i > 1 %}s{% endif %}" aria-pressed="false">★</button>{% endfor %}
+          </span>
+        </div>
+      </div>
+      <label class="ef"><span class="ef-label">Note for next time <small>shown at the top when you open this recipe</small></span>
+        <textarea id="made-note" maxlength="500" placeholder="Halve the sugar, double the garlic…"></textarea></label>
+      <div class="ef"><span class="ef-label">Photo</span>
+        <div class="made-photo">
+          <img id="made-preview" alt="Your photo" hidden>
+          <button type="button" class="bauhaus-btn ghost small" id="made-photo-btn">Add a photo</button>
+          <input type="file" id="made-photo" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true">
+        </div>
+      </div>
+      <fieldset class="ef checks" id="made-used" hidden>
+        <legend class="ef-label">Finished any of these? <small>ticked items leave the pantry</small></legend>
+      </fieldset>
+    </div>
+    <footer class="editor-foot">
+      <p class="action-status editor-status" id="made-status" role="status" hidden></p>
+      <div class="editor-actions">
+        <button type="button" class="bauhaus-btn ghost" id="made-cancel">Cancel</button>
+        <button type="submit" class="bauhaus-btn" id="made-save">Save</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+
+<script src="{{ '/assets/js/pantry-match.js' | relative_url }}"></script>
+<script src="{{ '/assets/js/kitchen.js' | relative_url }}"></script>
+<script src="{{ '/assets/js/journal.js' | relative_url }}"></script>
+<script src="{{ '/assets/js/photo-import.js' | relative_url }}"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js" defer></script>
 <script>
 (function () {
   var C = window.Chowdown;
@@ -853,14 +937,15 @@ layout: default
   });
 
   /* ---------- Last made ---------- */
+  var cooks = {{ page.cooks | jsonify }} || [];          // newest first, see assets/js/journal.js
   var lastMadeVal = document.getElementById('last-made-val');
   function showLastMade(raw) {
     var days = C.daysSince(raw);
+    document.getElementById('last-made-chip').hidden = days === null;
     if (days === null) return;
     var rel = C.relativeDays(days);
     lastMadeVal.textContent = rel.charAt(0).toUpperCase() + rel.slice(1);
-    lastMadeVal.title = raw;
-    document.getElementById('last-made-chip').hidden = false;
+    lastMadeVal.title = raw + (cooks.length > 1 ? ' (' + cooks.length + ' times)' : '');
   }
   showLastMade(lastMadeVal.dataset.date);
 
@@ -1544,19 +1629,20 @@ layout: default
   var DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
   var planBtn = document.getElementById('plan-btn');
   var picker = document.getElementById('day-picker');
-  var daysWrap = document.getElementById('day-picker-days');
 
-  var monday = C.mondayOf(new Date());
   var todayIdx = (new Date().getDay() + 6) % 7;
+  picker.querySelectorAll('.day-picker-days').forEach(function (daysWrap, week) {
+  var monday = C.addDays(C.mondayOf(new Date()), week * 7);
   DAYS.forEach(function (day, i) {
-    var d = new Date(monday); d.setDate(monday.getDate() + i);
+    var d = C.addDays(monday, i), isToday = !week && i === todayIdx;
     var btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'day-btn' + (i === todayIdx ? ' today' : '') + (i < todayIdx ? ' past' : '');
+    btn.className = 'day-btn' + (isToday ? ' today' : '') + (!week && i < todayIdx ? ' past' : '');
     btn.innerHTML = day.slice(0, 3) + '<small>' + d.getDate() + '</small>';
-    btn.setAttribute('aria-label', day + (i === todayIdx ? ' (today)' : ''));
-    btn.addEventListener('click', function () { addToDay(day); });
+    btn.setAttribute('aria-label', (week ? 'next ' : '') + day + (isToday ? ' (today)' : ''));
+    btn.addEventListener('click', function () { addToDay(day, C.isoDate(monday), !!week); });
     daysWrap.appendChild(btn);
+  });
   });
 
   planBtn.addEventListener('click', function () {
@@ -1569,33 +1655,207 @@ layout: default
     msg.className = 'action-status' + (cls ? ' ' + cls : '');
   }
 
-  async function addToDay(day) {
+  async function addToDay(day, weekOf, isNext) {
     picker.hidden = true;
     planBtn.setAttribute('aria-expanded', 'false');
-    var label = day.charAt(0).toUpperCase() + day.slice(1);
+    var label = (isNext ? 'next ' : '') + day.charAt(0).toUpperCase() + day.slice(1);
     setMsg('Adding to ' + label + '…');
     try {
-      await C.triggerWorkflow('plan-add.yml', { slug: SLUG, day: day });
-      setMsg('✓ Added to ' + label + ' — <a href="' + C.BASE + '/meal-plan/">view plan</a> (updates in ~1 min)', 'ok');
+      await C.triggerWorkflow('plan-add.yml', { slug: SLUG, day: day, week_of: weekOf });
+      setMsg('✓ Added to ' + label + ' — <a href="' + C.BASE + '/meal-plan/' + (isNext ? '?week=next' : '') + '">view plan</a> (updates in ~1 min)', 'ok');
     } catch (e) {
       setMsg(e.message, 'err');
     }
   }
 
-  document.getElementById('made-btn').addEventListener('click', async function () {
-    var btn = this;
+  /* ---------- Cooking journal ---------- */
+  var J = window.MiseJournal;
+  var RECIPE_PATH = '_recipes/' + SLUG + '.md', PANTRY_PATH = '_data/pantry.yml';
+  var INGREDIENTS = {{ page.ingredients | jsonify }} || [];
+  var fresh = {};            // photos added on this visit: the site won't have them for a minute
+  var el = function (id) { return document.getElementById(id); };
+
+  function longDate(raw) {
+    var d = C.parseDate(raw);
+    return d ? d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : String(raw);
+  }
+
+  function renderJournal() {
+    el('journal').hidden = !cooks.length;
+    el('journal-list').innerHTML = cooks.map(function (c, i) {
+      var date = String(c.date).slice(0, 10), n = +c.rating || 0;
+      return '<li>' + (c.photo ? '<img src="' + C.escapeHtml(fresh[c.photo] || C.BASE + '/images/' + c.photo) + '" alt="Made on ' + longDate(date) + '" loading="lazy">' : '') +
+        '<div class="journal-body"><span class="journal-date">' + longDate(date) + '</span>' +
+        (n ? '<span class="stars" aria-label="' + n + ' out of 5 stars">' + '★'.repeat(n) + '<span class="off">' + '★'.repeat(5 - n) + '</span></span>' : '') +
+        (c.note ? '<p>' + C.escapeHtml(c.note) + '</p>' : '') + '</div>' +
+        '<button type="button" class="journal-x" data-i="' + i + '" aria-label="Delete the entry for ' + longDate(date) + '" title="Delete entry">✕</button></li>';
+    }).join('');
+    var last = cooks.filter(function (c) { return c.note; })[0];
+    el('last-note').hidden = !last;
+    if (last) {
+      el('last-note-label').textContent = 'Your note from ' + longDate(String(last.date).slice(0, 10));
+      el('last-note-text').textContent = last.note;
+    }
+  }
+
+  // Show what was just committed without waiting for the site to rebuild
+  function useText(text) {
+    cooks = J.readCooks(text);
+    renderJournal();
+    showLastMade(cooks.length ? cooks[0].date : null);
+  }
+
+  var dialog = el('made-dialog'), madeStatus = el('made-status');
+  var stars5 = Array.from(document.querySelectorAll('#made-stars button'));
+  var madeRating = 0, madePhoto = null, preview = '';
+
+  function setMade(html, cls) {
+    madeStatus.hidden = !html;
+    madeStatus.innerHTML = html;
+    madeStatus.className = 'action-status editor-status' + (cls ? ' ' + cls : '');
+  }
+
+  function rate(n) {
+    madeRating = n;
+    stars5.forEach(function (b) {
+      b.classList.toggle('on', +b.dataset.val <= n);
+      b.setAttribute('aria-pressed', String(+b.dataset.val === n));
+    });
+  }
+  stars5.forEach(function (b) {
+    b.addEventListener('click', function () { rate(+b.dataset.val === madeRating ? 0 : +b.dataset.val); });
+  });
+
+  function setPhoto(blob) {
+    madePhoto = blob;
+    preview = blob ? URL.createObjectURL(blob) : '';
+    el('made-preview').hidden = !blob;
+    if (blob) el('made-preview').src = preview;
+    el('made-photo-btn').textContent = blob ? 'Change photo' : 'Add a photo';
+  }
+  el('made-photo-btn').addEventListener('click', function () { el('made-photo').click(); });
+  el('made-photo').addEventListener('change', async function () {
+    var file = this.files[0];
+    this.value = '';
+    if (!file) return;
+    try { setPhoto(await window.MisePhoto.toJpeg(file, 1200)); setMade(''); }
+    catch (e) { setMade('✗ ' + C.escapeHtml(e.message), 'err'); }
+  });
+
+  // Offer to take what this recipe used out of the pantry
+  function offerUsed(onHand) {
+    var box = el('made-used'), used = window.Kitchen.usedUp(INGREDIENTS, onHand || []);
+    box.querySelectorAll('label').forEach(function (l) { l.remove(); });
+    used.forEach(function (e) {
+      var label = document.createElement('label'), cb = document.createElement('input');
+      label.className = 'ef-check';
+      cb.type = 'checkbox';
+      cb.value = e.item;
+      label.append(cb, e.item);
+      box.appendChild(label);
+    });
+    box.hidden = !used.length;
+  }
+
+  el('made-btn').addEventListener('click', function () {
+    var today = C.isoDate(new Date());
+    el('made-date').value = today;
+    el('made-date').max = today;
+    el('made-note').value = '';
+    rate(0);
+    setPhoto(null);
+    setMade('');
+    offerUsed({{ site.data.pantry.on_hand | jsonify }});
+    dialog.showModal();
+    if (C.token()) C.getFile(PANTRY_PATH).then(function (f) {
+      var ticked = Array.from(dialog.querySelectorAll('#made-used input:checked')).map(function (c) { return c.value; });
+      offerUsed((jsyaml.load(f.text) || {}).on_hand);
+      dialog.querySelectorAll('#made-used input').forEach(function (c) { c.checked = ticked.indexOf(c.value) !== -1; });
+    }).catch(function () { /* keep the built copy */ });
+  });
+  ['made-close', 'made-cancel'].forEach(function (id) { el(id).addEventListener('click', function () { dialog.close(); }); });
+
+  function base64(blob) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(String(fr.result).split(',')[1]); };
+      fr.onerror = function () { reject(fr.error); };
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  el('made-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var btn = el('made-save');
+    var entry = { date: el('made-date').value, rating: madeRating, note: el('made-note').value };
+    var gone = Array.from(dialog.querySelectorAll('#made-used input:checked')).map(function (c) { return c.value.toLowerCase(); });
     btn.disabled = true;
-    setMsg('Saving…');
+    setMade('Saving…');
     try {
-      await C.triggerWorkflow('update-made.yml', { slug: SLUG });
-      showLastMade(C.isoDate(new Date()));
-      setMsg('✓ Logged as made today', 'ok');
-    } catch (e) {
-      setMsg(e.message, 'err');
+      var blobs = [];
+      if (madePhoto) {
+        entry.photo = 'cooks/' + SLUG.normalize('NFKD').replace(/[^a-z0-9-]/g, '') + '-' + window.MisePhoto.newId() + '.jpg';
+        blobs.push({ path: 'images/' + entry.photo, base64: await base64(madePhoto) });
+      }
+      var saved = await C.edits.commitFiles(C, {
+        paths: gone.length ? [RECIPE_PATH, PANTRY_PATH] : [RECIPE_PATH],
+        blobs: blobs,
+        message: 'Made ' + SLUG + ' on ' + entry.date,
+        change: function (texts) {
+          if (texts[RECIPE_PATH] === null) throw new Error('This recipe is no longer on GitHub');
+          var out = {};
+          out[RECIPE_PATH] = J.addCook(texts[RECIPE_PATH], entry);
+          if (gone.length && texts[PANTRY_PATH]) {
+            var pantry = jsyaml.load(texts[PANTRY_PATH]) || {};
+            pantry.on_hand = (pantry.on_hand || []).filter(function (x) { return gone.indexOf(String(x.item || '').toLowerCase()) === -1; });
+            pantry.on_hand.forEach(function (x) { if (x.added instanceof Date) x.added = x.added.toISOString().slice(0, 10); });
+            out[PANTRY_PATH] = jsyaml.dump(pantry, { lineWidth: -1, noRefs: true });
+          }
+          return out;
+        },
+      });
+      if (entry.photo) fresh[entry.photo] = preview;
+      useText(saved.texts[RECIPE_PATH]);
+      if (entry.rating) {
+        widget.dataset.current = entry.rating;
+        paintStars(entry.rating, 'filled');
+        el('rating-label').textContent = 'Rating';
+      }
+      dialog.close();
+      C.toast('✓ Added to the cooking journal', 'ok');
+    } catch (err) {
+      setMade('✗ ' + err.message, 'err');
     } finally {
       btn.disabled = false;
     }
   });
+
+  el('journal-list').addEventListener('click', async function (e) {
+    var btn = e.target.closest('.journal-x');
+    if (!btn) return;
+    var i = +btn.dataset.i, cook = cooks[i], date = String(cook.date).slice(0, 10);
+    if (!window.confirm('Delete the journal entry for ' + longDate(date) + (cook.photo ? ' and its photo' : '') + '?')) return;
+    btn.disabled = true;
+    try {
+      var saved = await C.edits.commitFiles(C, {
+        paths: [RECIPE_PATH],
+        remove: cook.photo ? ['images/' + cook.photo] : [],
+        message: 'Remove journal entry for ' + SLUG + ' on ' + date,
+        change: function (texts) {
+          var out = {};
+          out[RECIPE_PATH] = J.removeCook(texts[RECIPE_PATH] || '', i, date).text;
+          return out;
+        },
+      });
+      useText(saved.texts[RECIPE_PATH]);
+      C.toast('Entry deleted', 'ok');
+    } catch (err) {
+      btn.disabled = false;
+      C.toast(err.message, 'err', 8000);
+    }
+  });
+
+  renderJournal();
 })();
 </script>
 

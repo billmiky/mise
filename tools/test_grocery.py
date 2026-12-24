@@ -2,6 +2,7 @@
 """Checks for tools/grocery.py. Run: python3 tools/test_grocery.py"""
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -48,16 +49,29 @@ def check_build():
         (root / "_data").mkdir()
         (root / "_recipes/a.md").write_text(recipe("Soup", ["3 garlic cloves, minced", "1 onion", "1 cup water"]), encoding="utf-8")
         (root / "_recipes/b.md").write_text(recipe("Stew", ["4 cloves garlic", "2 tablespoons olive oil"]), encoding="utf-8")
-        (root / "_data/meal_plan.yml").write_text("week_of: '2026-10-26'\nmonday: a\ntuesday: b\nwednesday: ''\nfriday: missing\n")
-        (root / "_data/pantry.yml").write_text("staples:\n- olive oil\n")
+        (root / "_data/meal_plan.yml").write_text("week_of: '2026-10-26'\nmonday: a\ntuesday: b\nwednesday: ''\nfriday: missing\n"
+                                                   "next:\n  week_of: '2026-11-02'\n  monday: c\n")
+        (root / "_recipes/c.md").write_text(recipe("Tacos", ["1 red onion", "1 teaspoon red pepper flakes", "1 bunch cilantro"]), encoding="utf-8")
+        (root / "_data/pantry.yml").write_text(yaml.dump({"staples": ["olive oil"], "on_hand": [
+            {"item": "red onion", "source": "grocery", "added": "2026-10-28", "keeps": 30},
+            {"item": "cilantro", "source": "grocery", "added": "2026-10-10", "keeps": 7},
+        ]}))
         (root / "_data/grocery_list.yml").write_text(yaml.dump({"categories": [
             {"name": "Produce", "items": ["old item"]},
             {"name": "Extras", "items": ["paper towels"]},
         ]}))
-        data = grocery.build(root, today="2026-10-30")
+        data = grocery.build(root, today=date(2026, 10, 30))
+        ahead = grocery.build(root, today=date(2026, 10, 30), week_of="2026-11-02")
+        assert grocery.build(root, today=date(2026, 10, 30), week_of="2026-11-09") is None, "no plan, no list"
 
     sections = {c["name"]: c for c in data["categories"]}
-    assert data["week_of"] == "2026-10-30"
+    assert data["week_of"] == "2026-10-30" and data["for_week"] == "2026-10-26"
+    # Next week's list: the red onion bought on the 28th counts, but not as red pepper flakes,
+    # and cilantro from the 10th has gone off
+    assert ahead["for_week"] == "2026-11-02"
+    have = [i["name"] for c in ahead["categories"] for i in c.get("have", [])]
+    buy = [i["name"] for c in ahead["categories"] for i in c.get("items", []) if isinstance(i, dict)]
+    assert have == ["red onion"] and sorted(buy) == ["cilantro", "red pepper flakes"], (have, buy)
     produce = sections["Produce"]["items"]
     garlic = next(i for i in produce if i["name"].lower().startswith("garlic"))
     assert [u["recipe"] for u in garlic["uses"]] == ["Soup", "Stew"], garlic

@@ -1,0 +1,9 @@
+---
+---
+{% comment %} What the meal suggestions need to know about each recipe (meal-plan.html) {% endcomment %}
+[{% for r in site.recipes %}{
+"slug":{{ r.path | remove: '_recipes/' | remove: '.md' | jsonify }},"title":{{ r.title | jsonify }},"url":{{ r.url | relative_url | jsonify }},
+"image":{% if r.image %}{{ '/images/' | append: r.image | relative_url | jsonify }}{% else %}""{% endif %},"ingredients":{{ r.ingredients | default: empty | jsonify }},
+"tags":{{ r.tags | default: empty | jsonify }},"season":{{ r.season | jsonify }},"category":{{ r.category | default: "" | jsonify }},"cuisine":{{ r.cuisine | default: "" | jsonify }},
+"total_time":{{ r.total_time | jsonify }},"cook_time":{{ r.cook_time | jsonify }},"last_made":"{{ r.last_made }}","rating":{{ r.rating | plus: 0 }},
+"kid_friendly":"{{ r.kid_friendly }}","difficulty":{{ r.difficulty | default: "" | jsonify }}}{% unless forloop.last %},{% endunless %}{% endfor %}]

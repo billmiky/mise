@@ -2,6 +2,10 @@ name: Rebuild Grocery List
 
 on:
   workflow_dispatch:
+    inputs:
+      week_of:
+        description: "Monday of the week to shop for (e.g. 2026-12-28). Leave blank for this week."
+        required: false
 
 jobs:
   grocery:
@@ -42,3 +46,6 @@ jobs:
           done
           echo "Could not push after several attempts"
           exit 1
+        env:
+          WEEK_OF: ${{ inputs.week_of }}
+          TZ: America/New_York

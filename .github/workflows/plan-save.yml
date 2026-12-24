@@ -27,6 +27,10 @@ on:
       sunday:
         required: false
         default: ""
+      groceries:
+        description: "Also rebuild the grocery list from this plan (true / false)"
+        required: false
+        default: "false"
 
 jobs:
   save-plan:
@@ -44,27 +48,29 @@ jobs:
       - name: Install dependencies
         run: pip install pyyaml
 
-      - name: Write meal_plan.yml
+      # The grocery list is rebuilt in the same commit, so it can't be built from the old plan
+      - name: Save the plan and push
         run: |
-          python - <<'EOF'
-          import yaml, os
-          from pathlib import Path
-
-          plan = {
-            "week_of": os.environ["WEEK_OF"],
-            "monday":    os.environ.get("MONDAY", ""),
-            "tuesday":   os.environ.get("TUESDAY", ""),
-            "wednesday": os.environ.get("WEDNESDAY", ""),
-            "thursday":  os.environ.get("THURSDAY", ""),
-            "friday":    os.environ.get("FRIDAY", ""),
-            "saturday":  os.environ.get("SATURDAY", ""),
-            "sunday":    os.environ.get("SUNDAY", ""),
-          }
-          out = Path("_data/meal_plan.yml")
-          out.parent.mkdir(exist_ok=True)
-          out.write_text(yaml.dump(plan, default_flow_style=False, sort_keys=False), encoding="utf-8")
-          print("Wrote _data/meal_plan.yml")
-          EOF
+          set -e
+          for attempt in 1 2 3 4 5 6; do
+            git fetch origin main
+            git reset --hard origin/main
+            python tools/plan.py save
+            if [ "$GROCERIES" = "true" ]; then python tools/grocery.py; fi
+            git add _data/meal_plan.yml _data/grocery_list.yml
+            if git diff --cached --quiet; then
+              echo "No changes to commit"
+              exit 0
+            fi
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Update meal plan for $WEEK_OF"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "Push rejected (another run pushed first), retrying on the latest main"
+            sleep $((RANDOM % 5 + 2))
+          done
+          echo "Could not push after several attempts"
+          exit 1
         env:
           WEEK_OF:    ${{ inputs.week_of }}
           MONDAY:     ${{ inputs.monday }}
@@ -74,8 +80,5 @@ jobs:
           FRIDAY:     ${{ inputs.friday }}
           SATURDAY:   ${{ inputs.saturday }}
           SUNDAY:     ${{ inputs.sunday }}
-
-      - uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: "Update meal plan for ${{ inputs.week_of }}"
-          file_pattern: "_data/meal_plan.yml"
+          GROCERIES:  ${{ inputs.groceries }}
+          TZ: America/New_York
