@@ -1,92 +1,36 @@
-# Sample workflow for building and deploying a Jekyll site to GitHub Pages
-name: Deploy Jekyll site to Pages
+# This app has been replaced by mise-app. All that is published here now is a redirect to it.
+name: Deploy redirect to mise-app
 
 on:
-  # Runs on pushes targeting the default branch
   push:
-    branches: ["main", "master"]
-
-  # Allows you to run this workflow manually from the Actions tab
+    branches: ["main"]
   workflow_dispatch:
 
-  # Commits made by the site's own workflows (imports, plan, grocery, pantry...) are pushed with
-  # GITHUB_TOKEN, and GitHub doesn't start other workflows for those pushes. So deploy when one
-  # of them finishes instead. Add any new workflow that pushes to main here;
-  # tools/check_deploy_triggers.py (run by validate.yml) fails if one is missing.
-  workflow_run:
-    workflows:
-      - Add to Grocery List
-      - Rebuild Grocery List
-      - Import Recipe
-      - Remove from Pantry and Add to Grocery
-      - Update Pantry
-      - Parse Receipt Email
-      - Save Recipe From Photo
-      - Add Recipe to Plan
-      - Remove Recipe from Plan
-      - Save Meal Plan
-      - Update Last Made
-      - Update Rating
-      - Update Recipe
-    types: [completed]
-
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
-  # Build job
-  build:
-    # After a workflow_run, only deploy if that workflow succeeded and ran on main
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          # workflow_run starts from the commit that was current when the run began; build what's on main now
-          ref: main
-      - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3' # Not needed with a .ruby-version file
-          bundler-cache: true # runs 'bundle install' and caches installed gems automatically
-          cache-version: 0 # Increment this number if you need to re-download cached gems
-      - name: Setup Pages
-        id: pages
-        uses: actions/configure-pages@v5
-      - name: Build with Jekyll
-        # Outputs to the './_site' directory by default
-        run: bundle exec jekyll build --baseurl "${{ steps.pages.outputs.base_path }}"
-        env:
-          JEKYLL_ENV: production
-      - name: Upload artifact
-        # Automatically uploads an artifact from the './_site' directory by default
-        uses: actions/upload-pages-artifact@v3
-
-  # Deployment job
   deploy:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Every old address gets the same redirect page
+        run: cp redirect/index.html redirect/404.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: redirect
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-        with:
-          # GitHub's side of a deploy is sometimes slow (it took 4-10 minutes during the
-          # Nov 2026 Pages incidents). The default 10-minute limit failed one deploy that
-          # would have finished, leaving the site stale until the next save.
-          timeout: 1200000
