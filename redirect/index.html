@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Mise has moved</title>
+  <link rel="canonical" href="https://billmiky.github.io/mise-app/">
+  <script>
+    (function () {
+      // Old paths: /mise/recipes/<slug>.html -> /mise-app/<slug>/, and the same page names as before.
+      var PAGES = ['recipes', 'meal-plan', 'grocery-list', 'pantry', 'salad-maker', 'journal', 'import'];
+      var path = location.pathname.replace(/^\/mise(\/|$)/, '').replace(/(index)?\.html$/, '').replace(/\/+$/, '');
+      var recipe = /^recipes\/([^\/]+)$/.exec(path);
+      var to = recipe ? recipe[1] + '/' : PAGES.indexOf(path) !== -1 ? path + '/' : path === 'search' ? 'recipes/' : '';
+      var url = '/mise-app/' + to + location.search + location.hash;
+      var go = function () { location.replace(url); };
+
+      // Remove the old app's offline worker and caches (mise-app's own are left alone), then move on.
+      var jobs = [];
+      try {
+        if ('serviceWorker' in navigator) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+            return Promise.all(regs.filter(function (r) { return new URL(r.scope).pathname === '/mise/'; })
+              .map(function (r) { return r.unregister(); }));
+          }));
+        }
+        if ('caches' in window) {
+          jobs.push(caches.keys().then(function (keys) {
+            return Promise.all(keys.filter(function (k) { return /^mise-(pages|images)-/.test(k); })
+              .map(function (k) { return caches.delete(k); }));
+          }));
+        }
+      } catch (e) {}
+      Promise.all(jobs).then(go, go);
+      setTimeout(go, 1500);
+    })();
+  </script>
+  <noscript><meta http-equiv="refresh" content="0; url=/mise-app/"></noscript>
+</head>
+<body style="font-family: system-ui, sans-serif; text-align: center; padding: 20vh 20px">
+  <p>Mise has moved. <a href="/mise-app/">Open the new app</a></p>
+</body>
+</html>

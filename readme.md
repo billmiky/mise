@@ -1,3 +1,5 @@
+> **Retired.** Mise now lives at https://billmiky.github.io/mise-app/. This repo only publishes a redirect to it (`redirect/`).
+
 # Mise
 
 Our family's recipes, weekly meal plan, grocery list and pantry, in one site:
